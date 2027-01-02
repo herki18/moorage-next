@@ -81,8 +81,9 @@ const ROUND = Duration.minutes(1);
 const CONFIRM_AFTER_MS = Duration.toMillis(Duration.minutes(15));
 /** Tries of the same copy that end in `failed` before it waits as long as a refused one. */
 const FAILED_TRIES = 3;
-/** The computer has just answered as itself, so this covers sending one large blob. */
 const REQUEST_TIMEOUT = Duration.seconds(30);
+/** More time for a large blob: the computer has just answered as itself. */
+const SLOWEST_BYTES_PER_SECOND = 50_000;
 
 interface Newest extends CopyContent {
   readonly digest: string;
@@ -142,7 +143,8 @@ const fromRefusal = (status: number, refusal: MoorageCopyRefusal | undefined) =>
   if (status === 401) return notTaken("link-ended");
   // The route went away after its descriptor named it, as when it is replaced by an older version.
   if (status === 404) return notTaken("older");
-  if (status === 413) return notTaken("too-large");
+  // What is too large for this version is never sent, so the other one takes less.
+  if (status === 413) return notTaken("older");
   return notTaken("failed", { cause: { status, error: refusal?.error } });
 };
 
@@ -219,6 +221,7 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
     peer: PeerLinks.ResolvedPeerLink,
     route: string,
     withBody: (request: HttpClientRequest.HttpClientRequest) => HttpClientRequest.HttpClientRequest,
+    bytes = 0,
   ) {
     const { environmentId } = peer.link;
     return yield* Effect.gen(function* () {
@@ -232,7 +235,9 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
       const json = yield* response.json.pipe(Effect.orElseSucceed(() => undefined));
       return { response, json };
     }).pipe(
-      Effect.timeout(REQUEST_TIMEOUT),
+      Effect.timeout(
+        Duration.sum(REQUEST_TIMEOUT, Duration.seconds(bytes / SLOWEST_BYTES_PER_SECOND)),
+      ),
       Effect.mapError((cause) => notTaken("unreachable", { cause })),
       Effect.tap(({ response }) => {
         const renewed = Option.flatMap(
@@ -308,6 +313,7 @@ export const make = Effect.fn("CopySender.make")(function* (sources: ReadonlyArr
           peer,
           `${MOORAGE_COPY_BLOBS_ROUTE}/${digest}`,
           HttpClientRequest.bodyUint8Array(bytes, "application/octet-stream"),
+          bytes.byteLength,
         );
       }
       answer = yield* offer(true);

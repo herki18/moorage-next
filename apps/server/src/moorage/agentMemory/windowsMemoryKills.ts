@@ -8,7 +8,7 @@ import type {
   WindowsJobEvent,
   WindowsProgram,
   WindowsProgramMemory,
-} from "../../process/windowsJob.ts";
+} from "./windowsJobs.ts";
 import { makeSharedAgentEnds } from "./sharedAgentEnds.ts";
 
 const CHECK_INTERVAL = "250 millis";

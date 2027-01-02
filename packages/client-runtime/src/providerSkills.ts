@@ -1,5 +1,4 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { MoorageResolvedSkill } from "@t3tools/contracts/moorageSkills";
 import type { ProjectReadFileResult } from "@t3tools/contracts/project";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
@@ -30,14 +29,7 @@ export function providerSkillHasFile(skill: Pick<ServerProviderSkill, "path">): 
   return !/^[a-z][a-z\d+.-]*:\/\//i.test(skill.path);
 }
 
-export type ProviderSkillSourceKind =
-  | "moorage"
-  | "app"
-  | "repo"
-  | "project"
-  | "personal"
-  | "system"
-  | "other";
+export type ProviderSkillSourceKind = "app" | "repo" | "project" | "personal" | "system" | "other";
 
 function normalizePathSeparators(pathValue: string): string {
   return pathValue.replaceAll("\\", "/");
@@ -85,13 +77,10 @@ export function getProviderSkillsForSlashMenu(
     : [];
 }
 
-/** Claude Code drops this prefix from a synced skill's command unless another command has the short name. */
-const SYNCED_SKILL_PREFIX = "anthropic-skills:";
-
 /**
  * Claude Code lists each user-invocable skill as a native command too; those stay hidden even when skills are.
  * Providers whose same-named commands run natively keep them, and `dedupeSlashMenuItems` drops the skill instead.
- * A provider's own `/model` never shows, since every client offers T3's.
+ * Pi can list an extension command and a prompt template under one name. It runs the first, and menus need unique rows.
  */
 export function getProviderSlashCommandsForSlashMenu(
   slashCommands: ReadonlyArray<ServerProviderSlashCommand>,
@@ -99,18 +88,18 @@ export function getProviderSlashCommandsForSlashMenu(
   driver: ServerProvider["driver"],
   showSkillsInSlashMenu = true,
 ): ReadonlyArray<ServerProviderSlashCommand> {
-  const commands = slashCommands.filter((command) => skillNameKey(command) !== "model");
+  const seenNames = new Set<string>();
+  const commands = slashCommands.filter(({ name }) => {
+    if (seenNames.has(name)) return false;
+    seenNames.add(name);
+    return true;
+  });
   if (showSkillsInSlashMenu && getProviderClient(driver)?.nativeCommandsShadowSkills) {
     return commands;
   }
 
   const skillNames = new Set(skills.filter(isProviderSkillUserInvocable).map(skillNameKey));
-  const commandNames = new Set(commands.map(skillNameKey));
-  return commands.filter((command) => {
-    const name = skillNameKey(command);
-    const syncedName = `${SYNCED_SKILL_PREFIX}${name}`;
-    return !skillNames.has(name) && (!skillNames.has(syncedName) || commandNames.has(syncedName));
-  });
+  return commands.filter((command) => !skillNames.has(skillNameKey(command)));
 }
 
 export function dedupeSlashMenuItems<
@@ -129,97 +118,15 @@ export function dedupeSlashMenuItems<
   return items.filter((item) => !item.skill || !commands.has(skillNameKey(item.skill)));
 }
 
-type SlashMenuOverrides = Readonly<Record<string, boolean>>;
-
-const SLASH_MENU_HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set([
-  // Same as `/side`.
-  "btw",
-  // Claude's own descriptions call these removed, renamed or server-only.
-  "agents",
-  "extra-usage",
-  "__remote-workflow",
-  "workflow-launch-exec",
-  // T3 Code has its own control.
-  "effort",
-  "fast",
-  "autocompact",
-  "usage",
-  "rename",
-  // These act on the provider's own terminal or desktop app.
-  "color",
-  "focus",
-  "built-in-browser",
-  "computer-use",
-  "create-statusline",
-  "work-pets:create-pet",
-  "work-pets:pets",
-  "work-pets:update-pet",
-]);
-
-/** One name is one entry across providers and accounts, whether it is listed as a command or a skill. */
-export function slashMenuCommandKey(name: string): string {
-  const key = providerSkillSearchText(name.trim());
-  return key.startsWith(SYNCED_SKILL_PREFIX) ? key.slice(SYNCED_SKILL_PREFIX.length) : key;
-}
-
-export function isSlashMenuCommandShown(overrides: SlashMenuOverrides, name: string): boolean {
-  const key = slashMenuCommandKey(name);
-  return overrides[key] ?? !SLASH_MENU_HIDDEN_BY_DEFAULT.has(key);
-}
-
-/** Drops overrides that match the default, so "reset" is an empty record. */
-export function setSlashMenuCommandsShown(
-  overrides: SlashMenuOverrides,
-  names: ReadonlyArray<string>,
-  shown: boolean,
-): Record<string, boolean> {
-  const next = { ...overrides };
-  for (const name of names) {
-    const key = slashMenuCommandKey(name);
-    if (shown === !SLASH_MENU_HIDDEN_BY_DEFAULT.has(key)) delete next[key];
-    else next[key] = shown;
-  }
-  return next;
-}
-
-/** Hidden commands still run, so typing one's whole name brings it back. */
-export function filterSlashMenuItems<
-  T extends {
-    readonly command?: string | ServerProviderSlashCommand;
-    readonly skill?: ServerProviderSkill;
-  },
->(items: ReadonlyArray<T>, overrides: SlashMenuOverrides, query: string): T[] {
-  const typed = [query, query.replace(/^skill:/iu, "")].map(slashMenuCommandKey);
-  return items.filter((item) => {
-    const name =
-      item.skill?.name ?? (typeof item.command === "object" ? item.command.name : item.command);
-    return (
-      name === undefined ||
-      isSlashMenuCommandShown(overrides, name) ||
-      typed.includes(slashMenuCommandKey(name))
-    );
-  });
-}
-
-/** Where a server keeps managed skills. An agent that follows the link lists them by this path. */
-const MANAGED_SKILL_STORE = /\/moorage\/skills\/(?:bundles|claude)\/[0-9a-f]{16,}(?:-r)?\//;
-
 export function resolveProviderSkillSourceKind(
-  skill: Pick<ServerProviderSkill, "path" | "scope"> & { readonly name?: string | undefined },
+  skill: Pick<ServerProviderSkill, "path" | "scope">,
 ): ProviderSkillSourceKind {
   const normalizedPath = normalizePathSeparators(skill.path);
-  const normalizedScope = skill.scope?.trim().toLowerCase();
-  if (
-    normalizedScope === "moorage" ||
-    skill.name?.toLowerCase().startsWith("moorage:") ||
-    MANAGED_SKILL_STORE.test(normalizedPath)
-  ) {
-    return "moorage";
-  }
   if (normalizedPath.includes("/.codex/plugins/") || normalizedPath.includes("/.agents/plugins/")) {
     return "app";
   }
 
+  const normalizedScope = skill.scope?.trim().toLowerCase();
   switch (normalizedScope) {
     case "repo":
     case "repository":
@@ -239,50 +146,6 @@ export function resolveProviderSkillSourceKind(
     default:
       return "other";
   }
-}
-
-/** The link to a managed skill in a thread's folder, or the copy of it that Windows gets. */
-const STAGED_SKILL = /\/\.agents\/skills\/moorage-([a-z0-9-]+)\/SKILL\.md$/i;
-
-/**
- * An agent's skills with the managed ones its thread gets, for the `$` and `/` menus. A managed one
- * is `moorage:<name>`, so it never stands for a person's own skill of the same name; only its own
- * copies are left out.
- */
-export function mergeMoorageSkillsIntoProviderSkills<Skill extends ProviderMentionSkill>(
-  providerSkills: ReadonlyArray<Skill>,
-  managed:
-    | {
-        readonly skills: ReadonlyArray<
-          Pick<MoorageResolvedSkill, "name" | "description" | "mode" | "effectiveRev">
-        >;
-      }
-    | null
-    | undefined,
-): Array<Skill | ServerProviderSkill> {
-  if (!managed) return [...providerSkills];
-  const names = new Set<string>(managed.skills.map((skill) => skill.name));
-  const own = providerSkills.filter((skill) => {
-    const path = normalizePathSeparators(skill.path ?? "");
-    if (MANAGED_SKILL_STORE.test(path)) return false;
-    const staged = STAGED_SKILL.exec(path)?.[1];
-    if (staged !== undefined && staged === skill.name) return !names.has(skill.name);
-    return !(skill.name.startsWith("moorage:") && names.has(skill.name.slice("moorage:".length)));
-  });
-  return [
-    ...managed.skills.map((skill): ServerProviderSkill => ({
-      name: `moorage:${skill.name}`,
-      displayName: `moorage:${skill.name}`,
-      description: skill.description,
-      shortDescription: skill.description,
-      path: `moorage://skills/${skill.name}@v${skill.effectiveRev}`,
-      scope: "moorage",
-      enabled: true,
-      userInvocable: true,
-      ...(skill.mode === "on_request" ? { userInvocationOnly: true } : {}),
-    })),
-    ...own,
-  ];
 }
 
 function resolveProviderWorkspaceSnapshot(
@@ -317,8 +180,18 @@ function hasCurrentProviderWorkspaceSnapshot(
 // The agent reloads skills on these, but the composer's per-cwd skill list is cached separately.
 const SKILL_RELOAD_COMMANDS = new Set(["/reload-skills", "/reload-plugins"]);
 
-export function isSkillReloadCommand(prompt: string): boolean {
-  return SKILL_RELOAD_COMMANDS.has(prompt.trim().toLowerCase());
+/** The provider refresh a sent message calls for, or null when it does not reload skills. */
+export function skillReloadRefresh(sent: {
+  readonly prompt: string;
+  readonly environmentId: EnvironmentId;
+  readonly instanceId: ProviderInstanceId | null | undefined;
+  readonly cwd: string | null | undefined;
+}) {
+  const { environmentId, instanceId, cwd } = sent;
+  if (!instanceId || !cwd || !SKILL_RELOAD_COMMANDS.has(sent.prompt.trim().toLowerCase())) {
+    return null;
+  }
+  return { environmentId, input: { instanceId, cwd, fresh: true } };
 }
 
 export function resolveProviderSkillsForCwd(

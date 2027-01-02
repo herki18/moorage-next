@@ -25,6 +25,7 @@ import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { useVisibleThreadShells } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { KIND_ICON } from "../shared/look";
+import { SkillSuggestionCount } from "../skills/SkillSuggestionCount";
 import { CrumbButton } from "./Crumbs";
 import { issueSearchInScope, pullRequestSearchInScope, workflowSearchInScope } from "./pageAddress";
 import {
@@ -89,7 +90,9 @@ function useOpenThreads(open: OpenIn | null) {
       .toSorted((a, b) =>
         (b.latestUserMessageAt ?? "").localeCompare(a.latestUserMessageAt ?? ""),
       )[0];
-    const checkout = scope ? defaultCheckout(scope.checkouts, primaryEnvironmentId) : undefined;
+    const checkout = scope
+      ? defaultCheckout(scope.checkouts, primaryEnvironmentId, scope.projects)
+      : undefined;
     if (latest)
       void navigate({
         to: "/$environmentId/$threadId",
@@ -204,6 +207,7 @@ export function PageCrumb({
             >
               <Icon />
               <MenuItemLabel>{entry.label}</MenuItemLabel>
+              {entry.key === "skills" ? <SkillSuggestionCount /> : null}
               {entry.key === page ? (
                 <span className="ms-auto">
                   <CheckIcon aria-hidden className="size-4" />

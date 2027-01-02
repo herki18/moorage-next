@@ -1,5 +1,4 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import {
@@ -50,42 +49,39 @@ export function ScopeCrumbs({
 }
 
 /**
- * A thread's breadcrumb: `Product / Project / Threads / title`. Opening a thread never changes the
- * scope, so the first crumbs stay what was chosen, and a thread of another repository, like every
- * thread under All, also names T3 Code's own project (`children`). On a phone the title needs the
- * room, and the crumbs are at the top of the thread list (see PhoneThreads).
+ * The first crumbs of a thread's breadcrumb, `Product / Project / Threads / title`. Opening a thread
+ * never changes the scope, so they stay what was chosen. On a phone the title needs the room, and
+ * the crumbs are at the top of the thread list (see PhoneThreads).
  */
-export function ThreadScopeCrumbs({
-  project,
-  children,
-}: {
-  readonly project: EnvironmentProject | null;
-  readonly children: ReactNode;
-}) {
+export function ThreadScopeCrumbs({ project }: { readonly project: EnvironmentProject | null }) {
   const nav = useScopeNavigation("threads", project);
-  const found = useScope(useLastScopeSlug());
-  const scope = useProjectScope();
+  const scope = useScope(useLastScopeSlug());
   const phone = useMediaQuery("max-md");
-  const inside =
-    scope !== null &&
-    project !== null &&
-    inScope(scope, { environmentId: project.environmentId, projectId: project.id });
+  if (phone) return null;
   return (
     <>
-      {phone ? null : (
-        <>
-          <ScopeItems scope={found} onPick={nav.switchProject} />
-          <WorkspaceBreadcrumbItem className="shrink-0">
-            <PageCrumb
-              page="threads"
-              current={false}
-              onPick={(target) => nav.goToPage(target, found?.slug ?? ALL_SCOPE)}
-            />
-          </WorkspaceBreadcrumbItem>
-          <WorkspaceBreadcrumbSeparator />
-        </>
-      )}
-      {inside ? null : children}
+      <ScopeItems scope={scope} onPick={nav.switchProject} />
+      <WorkspaceBreadcrumbItem className="shrink-0">
+        <PageCrumb
+          page="threads"
+          current={false}
+          onPick={(target) => nav.goToPage(target, scope?.slug ?? ALL_SCOPE)}
+        />
+      </WorkspaceBreadcrumbItem>
+      <WorkspaceBreadcrumbSeparator />
     </>
   );
+}
+
+/**
+ * The project T3 Code's own crumb names after ours: a thread of another repository, like every
+ * thread under All, says where it is. Null when the chosen scope already holds it.
+ */
+export function useProjectCrumb(project: EnvironmentProject | null) {
+  const scope = useProjectScope();
+  return scope !== null &&
+    project !== null &&
+    inScope(scope, { environmentId: project.environmentId, projectId: project.id })
+    ? null
+    : project;
 }

@@ -38,6 +38,61 @@ and desktop app.
   has, and two defaults are refused too. (Bug 10005,
   [#35](https://github.com/herki18/moorage-next/pull/35),
   [#89](https://github.com/herki18/moorage-next/pull/89))
+- Get the code clones a Project onto a connected computer you choose, into its code folder by
+  host/owner/name, on the Project's branch, then runs setup (the repository's t3.json setup script,
+  else the Project's setup command) and shows its output. Progress and Cancel are live, failures
+  say why in plain words with Try again, and a folder that already holds the repository can be
+  used as it is. (Story 10011,
+  [#108](https://github.com/herki18/moorage-next/pull/108))
+- Each computer has one default checkout of each Project, kept with the Products: the first one
+  made or found there. A new thread under a Project (sidebar, shortcut, command palette, project
+  page, a Work Item's Work on it) starts in it, on the computer in view, else one that has the code,
+  else the primary one. Under a Product with several Projects it starts in the one in view, else asks
+  which; Projects without code are offered there and under All too. With no code yet, the thread
+  gets it and shows Cloning; the server keeps its first message and sends it once the code is there,
+  even if the page reloads. New threads start from the Project's branch. Both phone apps list the
+  Projects without code where a new task picks its project and get the code the same way, asking for
+  the computer when several are connected. (Story 10012,
+  [#108](https://github.com/herki18/moorage-next/pull/108))
+- A Project's settings list each connected computer with its checkouts of the Project and its
+  default, with Get the code where it has none. Make default picks another checkout there. Remove
+  only forgets a checkout: its folder, files and threads stay, and its threads show under All
+  instead of the Project. A forgotten checkout comes back with Bring back, or with Get the code's
+  Use it on its folder. Forgetting a computer's default leaves it with none until one is chosen or
+  a new checkout is made. Not on the phone apps yet. (Story 10013,
+  [#108](https://github.com/herki18/moorage-next/pull/108))
+- Agents on the server that keeps Products read where a Project's code is (`project_checkouts`:
+  each computer, its checkouts and its default) and get it onto this computer or a linked one
+  (`project_get_code`), the way Get the code does. Only a full-access turn may clone; others are
+  told why. A computer that is not linked to the server cannot be read or cloned onto by an agent.
+  (Story 10014,
+  [#108](https://github.com/herki18/moorage-next/pull/108))
+- A new thread in a Project starts in a folder of its own: T3 Code's worktree of the Project's code, on
+  a new branch from the latest version of the Project's branch, whatever branch the Project's folder
+  itself is on. This is T3 Code's own Workspace setting, saved as New worktree on each folder that is a
+  Project's code, also on one that was there before; Settings changes it per project. When the remote
+  can't be reached the thread starts from the last version downloaded, and the setup card stays and
+  says so. The
+  Workspace menu's Continue in starts a thread in another thread's folder. A failed setup script offers
+  Start anyway, on the phones too. (Story 10196,
+  [#108](https://github.com/herki18/moorage-next/pull/108))
+- Deleting a thread asks one question for the thread and its folder: Cancel, delete the thread and keep
+  the folder, or delete both. It names what would go with the folder: changed files, also ones hidden
+  from Git, commits on no branch, a merge or rebase that is not finished, work in submodules,
+  worktrees inside it, and files and folders Git ignores, such as `.env`. What can't be checked is
+  said to be unknown, and a folder that changed since the question is kept. (Bug 10595,
+  [#108](https://github.com/herki18/moorage-next/pull/108))
+- A Project whose own folder is left on another branch than its delivery branch says so: a sign beside
+  its name in the breadcrumb, the branch in the breadcrumb's menu, and on the Project's settings page
+  how far behind it is, with Put back on main. That refuses, and says why, while an agent works there
+  or anything in the folder is not saved. The branch it was on stays. The phone apps say it, with the
+  same Put back, in a computer's settings under Source control & issues. (Bug 10645,
+  [#108](https://github.com/herki18/moorage-next/pull/108))
+- A folder that becomes a Project's code goes by the Project's name in the app, unless you named it.
+  ([#108](https://github.com/herki18/moorage-next/pull/108))
+- A download of a Project's code that a restart cut off can be tried again, from its own banner or
+  from the thread that waits for it, whose first message is then sent. (Bug 10596,
+  [#108](https://github.com/herki18/moorage-next/pull/108))
 
 ## Work
 
@@ -69,7 +124,9 @@ and desktop app.
   [#14](https://github.com/herki18/moorage-next/pull/14))
 - Agents read, file and update Work Items, and accept, reject or mark one Done when you ask.
   Accepting is one click, with no words needed. An agent that takes on an item nobody accepted is
-  told to get your yes before it builds. (moorage#7037, Story 10001, Bug 10462,
+  told to get your yes before it builds. An agent that another agent started decides on an item only
+  with your own words for it, and the item's history shows them and who passed them on.
+  (moorage#7037, Story 10001, Bug 10462, Bug 11463,
   [#16](https://github.com/herki18/moorage-next/pull/16),
   [#31](https://github.com/herki18/moorage-next/pull/31))
 - An agent plans an Epic or a Feature with the items under it. You or an agent can move a Story or
@@ -89,16 +146,24 @@ and desktop app.
 
 ## Skills
 
-- Skills for agents, written once and kept with every version: a text, reference files and scripts.
+- Skills for agents, written once and kept with every version: a text, reference files, scripts,
+  pictures and any other files, up to 5 MB together.
   Each belongs to everything (shared), a Product or a Project, and is on, only on request, or off for
   Everywhere, a Product or a Project. A Project can stay on an older version.
-  (Story 10241, [#100](https://github.com/herki18/moorage-next/pull/100))
+  (Story 10241, [#100](https://github.com/herki18/moorage-next/pull/100); Stories 10660 and 10661,
+  [#109](https://github.com/herki18/moorage-next/pull/109))
 - Every thread gets its Project's skills whichever agent runs it, and hears when one it has read
   changed. Nothing is committed to the repository. A repository that is no Project gets none.
   (Story 10242, [#100](https://github.com/herki18/moorage-next/pull/100))
 - Agents read skills and suggest new ones or changes. A person sees what would change, what can run
-  and who asked, and approves or rejects; no agent can approve.
+  and who asked, and approves or rejects; no agent can approve on its own.
   (Story 10243, [#100](https://github.com/herki18/moorage-next/pull/100))
+- A yes in the chat publishes what the agent there just suggested, and the skill's history keeps your
+  words. What can run commands needs a click instead: a notice in that chat opens the suggestion.
+  (Story 10662, [#109](https://github.com/herki18/moorage-next/pull/109))
+- The menu shows how many suggestions wait, a skill opens on its suggestion, and new web addresses,
+  downloads and installs in it stand at the top, with how many projects it reaches.
+  (Story 10640, [#109](https://github.com/herki18/moorage-next/pull/109))
 - The Skills page edits all files of a skill, keeps unpublished drafts, compares and restores
   versions, and takes in folders and zips.
   (Story 10244, [#100](https://github.com/herki18/moorage-next/pull/100))
@@ -106,12 +171,45 @@ and desktop app.
   next one gets. The phone app reads skills, turns them on and off, restores versions and decides on
   suggestions; adding and editing stay on the web. The Nitro phone app only picks them in a message.
   (Story 10245, [#100](https://github.com/herki18/moorage-next/pull/100))
+- "Skills you already have" lists the skills on the server, in your own folders and in each project's
+  repository, one row for each however many agents have a copy. Tick the ones to add. A folder or zip
+  with several skills can be imported at once. Where agents get a skill from here, the old copy can be
+  hidden from Claude, Codex and OpenCode; its files stay.
+  (Story 10642, [#110](https://github.com/herki18/moorage-next/pull/110))
 - Skills can be added from a link to a public GitHub repository. A newer version there arrives as a
   suggestion.
   (Story 10598, [#100](https://github.com/herki18/moorage-next/pull/100))
 - Threads on computers this server is linked to with full access get the same skills at the same
   versions, also while it is away. Settings > Products says which computers have the current ones.
   (Story 10597, [#100](https://github.com/herki18/moorage-next/pull/100))
+- Agents suggest a change when you give them a rule that will hold next time, and say so when a skill
+  is wrong instead of working around it.
+  (Story 10638, [#104](https://github.com/herki18/moorage-next/pull/104))
+- Every agent sees what a skill is for and when to use it, a Project's own skills first. The editor
+  shows what is left of a long description where many skills are on.
+  (Story 10639, [#104](https://github.com/herki18/moorage-next/pull/104))
+- A new skill starts off. A new version can go to one Project first and to all later, and going back
+  to an older one also moves the places fixed to the bad one.
+  (Story 10641, [#104](https://github.com/herki18/moorage-next/pull/104))
+- "Save as a skill" on a thread asks its agent to suggest a skill from the conversation, and a skill's
+  page offers to change it with an agent.
+  (Story 10644, [#104](https://github.com/herki18/moorage-next/pull/104))
+
+## Subagents
+
+- `/delegate 5 opus high` in a message hands work to subagents: a list offers each account and model
+  with the room it has left, and the choice becomes a chip with how many, which model, effort and
+  account. Pressing the chip changes them, and agents start exactly that. (Story 10650,
+  [#105](https://github.com/herki18/moorage-next/pull/105))
+- Subagents can run on any account of a provider: the server spreads them over the accounts with
+  room, keeps the thread's own for last, and starts none when all are used up. (Story 10651,
+  [#105](https://github.com/herki18/moorage-next/pull/105))
+- A line under such a message says how many subagents started, still work and finished, opens the
+  list of them, and warns when fewer started or one ran on another model or effort. (Story 10652,
+  [#105](https://github.com/herki18/moorage-next/pull/105))
+- The phone apps have the same list, chip and line. Changing a chip there means typing it again. Seen
+  on an iPhone simulator, not yet on Android. (Story 10653,
+  [#105](https://github.com/herki18/moorage-next/pull/105))
 
 ## Artifacts
 
@@ -123,6 +221,9 @@ and desktop app.
 - An artifact keeps its earlier versions, takes comments pinned to a spot, and can be shared by a
   link that ends on a date you set or when you switch it off. (moorage#7038,
   [#18](https://github.com/herki18/moorage-next/pull/18))
+- Text selected in an artifact beside a thread can be cited in the message, and its open comments
+  go into the message with one click. (Stories 11762, 11763 and 11764,
+  [#133](https://github.com/herki18/moorage-next/pull/133))
 - Websites and prototypes open from Artifacts, in the app or a new tab, walled off from the app.
   (moorage#7039, [#17](https://github.com/herki18/moorage-next/pull/17))
 - A page an agent drew can fill the window or the whole screen, and Fit shows all of it at once.
@@ -147,7 +248,9 @@ and desktop app.
 - Moorage Next has its own name, installation and service beside T3 Code.
   ([#1](https://github.com/herki18/moorage-next/pull/1))
 - The desktop app, built from source, keeps its own data and never opens the official T3 Code's.
-  (moorage#7001, [#3](https://github.com/herki18/moorage-next/pull/3))
+  (moorage#7001, [#3](https://github.com/herki18/moorage-next/pull/3)) A computer it adds over SSH
+  gets Moorage Next too, or the one already installed there is used. That computer has to run Linux
+  x64. (Bug 11466)
 - Moorage Next publishes its own server releases for Linux and Windows. A server installed from them
   updates itself, and an update that does not start is undone, Moorage Next's own databases
   included. (moorage#7027, [#5](https://github.com/herki18/moorage-next/pull/5),

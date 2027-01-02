@@ -1,3 +1,4 @@
+import { releaseUrlIn } from "@t3tools/client-runtime/moorage-releases";
 import { createRuntimeCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   CLI_RELEASES_PAGE_URL,
@@ -34,24 +35,27 @@ const get = (url: string, accept: string) =>
  */
 const findEnvironmentUpdate = Effect.fn("NitroSettings.findEnvironmentUpdate")(function* (
   currentVersion: string,
+  repository: string,
 ) {
+  const releasesPage = releaseUrlIn(repository, CLI_RELEASES_PAGE_URL);
   const stable = cliReleaseChannelOf(currentVersion) === "stable";
   const first = stable
     ? [
-        yield* get(`${CLI_RELEASES_PAGE_URL}/latest`, "application/json").pipe(
+        yield* get(`${releasesPage}/latest`, "application/json").pipe(
           Effect.flatMap(HttpClientResponse.schemaBodyJson(Release)),
         ),
       ]
     : releasesFromFeed(
-        yield* get(`${CLI_RELEASES_PAGE_URL}.atom`, "application/atom+xml").pipe(
+        yield* get(`${releasesPage}.atom`, "application/atom+xml").pipe(
           Effect.flatMap((response) => response.text),
         ),
       );
   let result = newerRelease(currentVersion, first);
   for (let page = 1; result === undefined; page++) {
-    const releases = yield* get(cliReleaseIndexPageUrl(page), "application/vnd.github+json").pipe(
-      Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Array(Release))),
-    );
+    const releases = yield* get(
+      releaseUrlIn(repository, cliReleaseIndexPageUrl(page)),
+      "application/vnd.github+json",
+    ).pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Array(Release))));
     result = newerRelease(currentVersion, releases);
     if (releases.length < 100) break;
   }
@@ -61,9 +65,18 @@ const findEnvironmentUpdate = Effect.fn("NitroSettings.findEnvironmentUpdate")(f
   return result;
 });
 
+interface ReleaseCheck {
+  readonly version: string;
+  /** Where the server updates from: `releaseRepositoryOf`. */
+  readonly repository: string;
+}
+
 export const checkEnvironmentUpdate = createRuntimeCommand(connectionAtomRuntime, {
   label: "nitro:settings:check-environment-update",
-  concurrency: { mode: "singleFlight", key: (version: string) => version },
-  execute: (currentVersion: string) =>
-    findEnvironmentUpdate(currentVersion).pipe(Effect.timeout("20 seconds")),
+  concurrency: {
+    mode: "singleFlight",
+    key: ({ version, repository }: ReleaseCheck) => `${repository} ${version}`,
+  },
+  execute: ({ version, repository }: ReleaseCheck) =>
+    findEnvironmentUpdate(version, repository).pipe(Effect.timeout("20 seconds")),
 });

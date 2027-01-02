@@ -11,7 +11,8 @@ import { useComposerDraftStore } from "../composerDraftStore";
 import { dispatchPreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { isBrowserSurfaceFocused, isPanelFindAvailable } from "../lib/previewFocus";
-import { startFirstCheckout } from "../moorage/products/firstStart";
+import { startInProject } from "../moorage/products/firstStart";
+import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { foldersInScope, groupsInScope, readProjectScope } from "../moorage/products/scope";
 import {
   resolveScopedNewThreadProjectRef,
@@ -25,7 +26,6 @@ import {
 import { createScratchProjectActions } from "../hooks/useScratchProject";
 import { getClientSettings } from "../hooks/useSettings";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
-import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import {
   pickableProjectGroups,
   selectProjectGroupingSettings,
@@ -38,6 +38,7 @@ import {
 } from "../sidebarProjectGrouping";
 import { readProjects, readThreadShell } from "../state/entities";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
+import { readPagePanelRef } from "../state/pagePanel";
 import { environmentPresentations } from "../state/presentation";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { readEnvironmentScope } from "../state/session";
@@ -45,7 +46,7 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { useUiStateStore } from "../uiStateStore";
-import { type CommandHandler, registerCommands } from "./dispatcher";
+import { type CommandHandler, type CommandHandlers, registerCommands } from "./dispatcher";
 
 const CHAT_ROUTE_ID = "/_chat";
 
@@ -132,6 +133,9 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
 
   const startNewLocal: CommandHandler = (event) => {
     claim(event);
+    const context = readThreadContext();
+    const viewed = context.activeThread ?? context.activeDraftThread;
+    if (startInProject(readProjectScope(), viewed, handleNewThread)) return;
     // With no current or open project, such as when every project is archived, pick one.
     void startNewThreadFromContext(readThreadContext()).then((started) => {
       if (!started) openCommandPalette({ open: "new-thread-in" });
@@ -141,14 +145,22 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
   const previewCommand =
     (action: PreviewAction): CommandHandler =>
     (event) => {
-      if (!isBrowserSurfaceFocused()) return false;
       claim(event);
       const environmentId = readRouteEnvironmentId();
       if (environmentId && canOperatePreview(environmentId)) dispatchPreviewAction(action);
     };
 
+  const browserCommands: CommandHandlers = {
+    "preview.refresh": previewCommand("refresh"),
+    "preview.focusUrl": previewCommand("focus-url"),
+    "preview.zoomIn": previewCommand("zoom-in"),
+    "preview.zoomOut": previewCommand("zoom-out"),
+    "preview.resetZoom": previewCommand("reset-zoom"),
+  };
+
   return registerCommands(
     {
+      ...browserCommands,
       "chat.newLocal": startNewLocal,
       "chat.newWithoutProject": (event) => {
         const { activeThread, activeDraftThread } = readThreadContext();
@@ -164,7 +176,6 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
           useUiStateStore.getState();
         const excludedEnvironmentIds = new Set(sidebarExcludedEnvironmentIds);
         const moorageScope = readProjectScope();
-        if (startFirstCheckout(moorageScope)) return claim(event);
         const groups = groupsInScope(moorageScope, readProjectGroups(excludedEnvironmentIds));
         const settings = getClientSettings();
         const scopeKeys = resolveSidebarProjectScopeKeys({
@@ -173,6 +184,8 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
           settings: selectProjectGroupingSettings(settings),
         });
         const { activeThread, activeDraftThread } = readThreadContext();
+        if (startInProject(moorageScope, activeThread ?? activeDraftThread, handleNewThread))
+          return claim(event);
         const visibleGroups = pickableProjectGroups(groups);
         const hasEnvironmentFilter = excludedEnvironmentIds.size > 0 || moorageScope !== null;
         const scopedProjectRef = resolveScopedNewThreadProjectRef({
@@ -221,15 +234,7 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         }
         dispatchPreviewAction("toggle-panel");
       },
-      "preview.refresh": previewCommand("refresh"),
-      "preview.focusUrl": previewCommand("focus-url"),
-      "preview.zoomIn": previewCommand("zoom-in"),
-      "preview.zoomOut": previewCommand("zoom-out"),
-      "preview.resetZoom": previewCommand("reset-zoom"),
       "preview.find": (event) => {
-        if (!isPanelFindAvailable()) return false;
-        const environmentId = readRouteEnvironmentId();
-        if (!environmentId || !canOperatePreview(environmentId)) return false;
         claim(event);
         dispatchPreviewAction("find");
       },
@@ -239,6 +244,13 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         router.state.matches.some((match) => match.routeId === CHAT_ROUTE_ID) &&
         !router.state.matches.some((match) => isAppModalPage(match.pathname)) &&
         !isCommandPaletteOpen(),
+      available: (command) => {
+        if (command in browserCommands) return isBrowserSurfaceFocused();
+        if (command !== "preview.find") return true;
+        if (!isPanelFindAvailable()) return false;
+        const environmentId = readRouteEnvironmentId();
+        return environmentId !== null && canOperatePreview(environmentId);
+      },
       context: () => {
         const threadRef = readRouteThreadRef();
         return {
@@ -248,7 +260,9 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
                 threadRef,
               ).terminalOpen
             : false,
-          rightPanelOpen: isRightPanelOpen(threadRef),
+          rightPanelOpen: isRightPanelOpen(
+            threadRef ?? readPagePanelRef(router.state.location.pathname),
+          ),
           previewOpen: readPreviewOpen(),
           draftThreadRoute: readRouteTarget()?.kind === "draft",
         };

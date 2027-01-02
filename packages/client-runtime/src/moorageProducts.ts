@@ -2,7 +2,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { MoorageProduct } from "@t3tools/contracts/moorageProducts";
 import type { MoorageWorkList } from "@t3tools/contracts/moorageWork";
 
-import type { ProductEntry, ProjectEntry } from "./moorageSampleWork.ts";
+import type { ProductEntry, ProjectEntry } from "./moorageWorkShapes.ts";
 import { workByPlace } from "./moorageWork.ts";
 
 function monogramOf(name: string): string {
@@ -35,6 +35,9 @@ export function productEntriesOf(
       checks: project.checks,
       items: kept.items.get(project.slug) ?? NONE,
       milestones: kept.milestones.get(project.slug) ?? NONE,
+      defaultCheckouts: project.defaultCheckouts ?? NONE,
+      forgottenCheckouts: project.forgottenCheckouts ?? NONE,
+      noDefaultOn: project.noDefaultOn ?? NONE,
       revision: project.revision,
     }));
     return {

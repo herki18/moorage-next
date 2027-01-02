@@ -1,8 +1,4 @@
-import {
-  normalizeProviderAccentColor,
-  resolveProviderInstanceDisplayName,
-} from "@t3tools/client-runtime/state/provider-instance-display";
-import type { ServerConfig } from "@t3tools/contracts/server";
+import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   type AccountUsage,
   type AccountUsageLevel,
@@ -14,31 +10,9 @@ import { msg } from "gt-i18n";
 import { View } from "nitro-ui-renderer";
 
 import type { MessageResolver } from "../i18n/messages.ts";
-import { buildSubagentProviderLookup } from "../features/thread/SubagentMeta.tsx";
 import { useProviderColors } from "../features/usage/usageColors.ts";
 import { usageProviderKind } from "../features/usage/usageProviders.ts";
 import { useTheme } from "../ui/theme.ts";
-
-/** The initials and color that tell an account from others of its provider. */
-export type AccountBadge = {
-  readonly displayName: string;
-  readonly accentColor: string | null;
-  readonly showBadge: boolean;
-};
-
-export function accountBadges(
-  config: ServerConfig | null | undefined,
-): ReadonlyMap<string, AccountBadge> {
-  const badges = new Map<string, AccountBadge>();
-  for (const [instanceId, entry] of buildSubagentProviderLookup(config).byInstanceId) {
-    badges.set(instanceId, {
-      displayName: resolveProviderInstanceDisplayName(entry.provider),
-      accentColor: entry.provider.accentColor ?? null,
-      showBadge: entry.showBadge,
-    });
-  }
-  return badges;
-}
 
 /** What a row needs to draw an account's bar, kept small so list rows compare cheaply. */
 export type UsageMark = {

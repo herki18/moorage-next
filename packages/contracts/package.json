@@ -1,6 +1,6 @@
 {
   "name": "@t3tools/contracts",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "private": true,
   "files": [
     "dist"
@@ -48,8 +48,11 @@
     "./model": "./src/model.ts",
     "./modelSelection": "./src/modelSelection.ts",
     "./moorageArtifacts": "./src/moorageArtifacts.ts",
+    "./moorageCheckout": "./src/moorageCheckout.ts",
+    "./moorageThreadFolders": "./src/moorageThreadFolders.ts",
     "./moorageCopies": "./src/moorageCopies.ts",
     "./moorageInstructions": "./src/moorageInstructions.ts",
+    "./moorageMcpServers": "./src/moorageMcpServers.ts",
     "./moorageMemory": "./src/moorageMemory.ts",
     "./moorageProducts": "./src/moorageProducts.ts",
     "./moorageSkills": "./src/moorageSkills.ts",
@@ -101,7 +104,8 @@
     "./workflow": "./src/workflow.ts",
     "./workspaceFolders": "./src/workspaceFolders.ts",
     "./worktreeMcp": "./src/worktreeMcp.ts",
-    "./worktreeSetup": "./src/worktreeSetup.ts"
+    "./worktreeSetup": "./src/worktreeSetup.ts",
+    "./wrapped": "./src/wrapped.ts"
   },
   "dependencies": {
     "effect": "catalog:"

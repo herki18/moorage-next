@@ -1,4 +1,4 @@
-import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
+import { collectModelMentionsAndDelegations } from "@t3tools/client-runtime/moorage-delegation";
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
@@ -102,7 +102,7 @@ function collectModelTokens(
   inlineTokens: ReadonlyArray<{ start: number; end: number }>,
   references: ContextReferences,
 ) {
-  const mentions = collectComposerModelMentions(text).filter((mention) =>
+  const mentions = collectModelMentionsAndDelegations(text).filter((mention) =>
     /\s/.test(text[mention.end] ?? ""),
   );
   if (mentions.length === 0) return [];

@@ -1,4 +1,12 @@
 import { threadPullRequestKeyOf } from "@t3tools/client-runtime/thread-pull-requests";
+import {
+  composerSearchQuery,
+  type ComposerTriggerSnapshot,
+  continueComposerTrigger,
+  isInlineComposerCommand,
+  sameComposerTrigger,
+  settleComposerSearch,
+} from "@t3tools/client-runtime/composer-editor/trigger-continuation";
 import * as Dialog from "../../components/ui/Dialog";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { COMPOSER_CONTEXT_MAX_RECORDS } from "@t3tools/contracts/composerContext";
@@ -12,6 +20,7 @@ import {
   matchComposerProjectItems,
   matchComposerThreadItems,
 } from "@t3tools/client-runtime/composerThreadItems";
+import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import type { ForkLatest } from "@t3tools/client-runtime/state/composer-dispatch";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 
@@ -70,6 +79,15 @@ import {
   formatComposerModelMention,
   rankComposerModelMentions,
 } from "@t3tools/client-runtime/composer-model-mentions";
+import {
+  delegateQuery,
+  detectDelegateTrigger,
+  formatDelegation,
+} from "@t3tools/client-runtime/moorage-delegation";
+import {
+  DELEGATE_DESCRIPTION,
+  DELEGATE_NO_MATCH,
+} from "@t3tools/client-runtime/moorage-delegation-text";
 import { useAtomRefresh } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
 import { mSource, msg, useGT, useMessages } from "gt-react-native";
@@ -85,6 +103,7 @@ import {
 import { threadOpens } from "../../state/threadOpens";
 import type { ModelOption } from "../../lib/modelOptions";
 import type { MessageResolver } from "../../i18n/messages";
+import type { DelegateMenu } from "../../moorage/delegate/useDelegateMenu";
 import type { ComposerCommandItem } from "./ComposerCommandPopover";
 import { scoreSlashSkillQuery } from "./composerSlashSkillSearch";
 import { awaitAtomResult, settleAsyncResult } from "@t3tools/client-runtime/state/runtime";
@@ -107,8 +126,15 @@ function composerSelectionAtEnd(draftMessage: string): ComposerEditorSelection {
  * still has the text it was placed in. Otherwise the composer's own caret is
  * clamped to the draft, and a caret from another owner starts at the end.
  */
-export function detectComposerMenuTrigger(text: string, cursor: number) {
-  const trigger = detectComposerTrigger(text, cursor);
+export function detectComposerMenuTrigger(
+  text: string,
+  cursor: number,
+  previous?: ComposerTriggerSnapshot | null,
+) {
+  const trigger =
+    previous === undefined
+      ? (detectDelegateTrigger(text, cursor) ?? detectComposerTrigger(text, cursor))
+      : continueComposerTrigger({ previous, text, cursor });
   return trigger && !isInsideMarkdownCode(text, cursor) ? trigger : null;
 }
 
@@ -151,6 +177,8 @@ export function buildComposerSlashCommandItems(
     readonly offersFork?: boolean;
     readonly offersSideChat?: boolean;
     readonly offersSecret?: boolean;
+    readonly offersDelegate?: boolean;
+    readonly offersWrapped?: boolean;
     readonly selectedProviderStatus: Pick<ServerProvider, "driver" | "slashCommands"> | null;
   },
   resolve: MessageResolver = mSource,
@@ -168,6 +196,26 @@ export function buildComposerSlashCommandItems(
       ]
     : [];
 
+  if (input.offersDelegate && "delegate".includes(query)) {
+    items.push({
+      id: "cmd:delegate",
+      type: "slash-command",
+      command: "delegate",
+      label: "/delegate",
+      description: resolve(DELEGATE_DESCRIPTION),
+    });
+  }
+
+  if (input.offersWrapped && "wrapped".includes(query)) {
+    items.push({
+      id: "cmd:wrapped",
+      type: "slash-command",
+      command: "wrapped",
+      label: "/wrapped",
+      description: resolve(msg("Open your T3 Code Wrapped 2026")),
+    });
+  }
+
   if (input.offersSecret && "secret".includes(query)) {
     items.push({
       id: "cmd:secret",
@@ -178,7 +226,7 @@ export function buildComposerSlashCommandItems(
     });
   }
 
-  // Only the model picker and /secret work inside a message.
+  // The commands below work only at the start of a message (see `isInlineComposerCommand`).
   if (!input.atMessageStart) return items;
   if (input.offersSideChat) {
     for (const [command, description] of [
@@ -272,7 +320,7 @@ export function buildComposerModelItems(
       driverKind: option.providerDriver,
       providerDisplayName: option.providerLabel,
     }),
-  ).map((option) => ({
+  ).map(({ candidate: option, searchText }) => ({
     id: `model:${option.key}`,
     type: "model",
     option,
@@ -280,6 +328,7 @@ export function buildComposerModelItems(
     description: option.subtitle
       ? `${option.providerLabel} · ${option.subtitle}`
       : option.providerLabel,
+    modelSearchText: searchText,
   }));
 }
 
@@ -300,6 +349,8 @@ export function resolveComposerCommandSelection(input: {
     replacement = `/${item.command.name} `;
   } else if (item.type === "model") {
     replacement = `${formatComposerModelMention(item.option.selection.instanceId, item.option.selection.model)} `;
+  } else if (item.type === "delegate") {
+    replacement = `${formatDelegation(item.delegation)} `;
   }
   return replaceTextRange(draftMessage, trigger.rangeStart, trigger.rangeEnd, replacement);
 }
@@ -326,6 +377,7 @@ export function useComposerCommandMenu({
   onChangeDraftMessage,
   onUsageLimits,
   onOpenModelPicker,
+  onOpenWrapped,
   modelOptions,
   modelProviders,
   onFreshSession,
@@ -333,6 +385,7 @@ export function useComposerCommandMenu({
   offersSideChat = false,
   onAddSecret,
   slashMenuCommands,
+  delegateMenu,
 }: {
   readonly draftMessage: string;
   readonly ownerKey: string | null;
@@ -357,6 +410,8 @@ export function useComposerCommandMenu({
   readonly onUsageLimits?: () => void;
   /** `/model` opens this picker instead of inserting text. */
   readonly onOpenModelPicker: () => void;
+  /** `/wrapped` opens the Wrapped story instead of inserting text. */
+  readonly onOpenWrapped?: () => void;
   readonly modelOptions?: ReadonlyArray<ModelOption>;
   readonly modelProviders?: ReadonlyArray<ServerProvider>;
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
@@ -367,6 +422,8 @@ export function useComposerCommandMenu({
   readonly onAddSecret?: (target: ComposerDraftInsertion) => void;
   /** Saved on/off choices for the `/` menu, by command name. */
   readonly slashMenuCommands: Readonly<Record<string, boolean>>;
+  /** What `/delegate` offers; absent where it is unavailable. */
+  readonly delegateMenu?: DelegateMenu;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -389,7 +446,11 @@ export function useComposerCommandMenu({
   const providerSkills = selectedProviderStatus
     ? resolveProviderSkillsForCwd(selectedProviderStatus, projectCwd)
     : [];
-  const skills = mergeMoorageSkillsIntoProviderSkills(providerSkills, moorageSkills);
+  const skills = mergeMoorageSkillsIntoProviderSkills(
+    providerSkills,
+    moorageSkills,
+    selectedProviderStatus?.driver,
+  );
   const selectedProviderInstanceId = selectedProviderStatus?.instanceId;
   const refreshWorkspaceSnapshot = useAtomRefresh(
     environmentId && projectCwd && selectedProviderInstanceId
@@ -414,22 +475,57 @@ export function useComposerCommandMenu({
     setSelection(nextSelection);
   };
 
-  const trigger = (() => {
-    if (!enabled || selection.start !== selection.end) {
-      return null;
-    }
-    return detectComposerMenuTrigger(draftMessage, selection.end);
+  // Held only while an `@` search is open, so other typing never renders again to store it.
+  const [previousMenu, setPreviousMenu] = useState<{
+    readonly ownerKey: string | null;
+    readonly selectionEnd: number;
+    readonly snapshot: ComposerTriggerSnapshot;
+  } | null>(null);
+  const previous = previousMenu?.ownerKey === ownerKey ? previousMenu : null;
+  // React Native reports `onChangeText` before `onSelectionChange`; move the caret with edits made
+  // at it and hold it until selection catches up, so a typed space keeps `@` open.
+  const triggerCursor = (() => {
+    if (previous === null || selection.end !== previous.selectionEnd) return selection.end;
+    const { text, cursor, trigger: active } = previous.snapshot;
+    if (text === draftMessage) return cursor;
+    return text !== null && active !== null && draftMessage.endsWith(text.slice(cursor))
+      ? cursor + draftMessage.length - text.length
+      : selection.end;
   })();
+  const detectedTrigger =
+    !enabled || selection.start !== selection.end
+      ? null
+      : detectComposerMenuTrigger(draftMessage, triggerCursor, previous?.snapshot ?? null);
+  const trigger =
+    previous !== null && sameComposerTrigger(previous.snapshot.trigger, detectedTrigger)
+      ? previous.snapshot.trigger
+      : detectedTrigger;
+  if (trigger?.kind !== "path") {
+    if (previousMenu !== null) setPreviousMenu(null);
+  } else if (
+    previous === null ||
+    previous.selectionEnd !== selection.end ||
+    previous.snapshot.text !== draftMessage ||
+    previous.snapshot.cursor !== triggerCursor ||
+    previous.snapshot.trigger !== trigger
+  ) {
+    setPreviousMenu({
+      ownerKey,
+      selectionEnd: selection.end,
+      snapshot: { text: draftMessage, cursor: triggerCursor, trigger },
+    });
+  }
+  const pathQuery = trigger?.kind === "path" ? composerSearchQuery(trigger) : "";
   const pathSearch = useComposerPathSearch({
     environmentId,
     cwd: trigger?.kind === "path" ? projectCwd : null,
-    query: trigger?.kind === "path" ? trigger.query : null,
+    query: trigger?.kind === "path" ? pathQuery : null,
   });
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
   // may leave out.
-  useThreadSearch(
+  const threadSearch = useThreadSearch(
     trigger?.kind === "path" && environmentId ? [environmentId, ...linkedEnvironments.keys()] : [],
-    trigger?.kind === "path" ? trigger.query : "",
+    pathQuery,
     { titlesOnly: true },
   );
   const pullRequestSearch = useComposerPullRequestSearch({
@@ -440,8 +536,11 @@ export function useComposerCommandMenu({
     query: trigger?.kind === "pull-request" ? trigger.query : null,
   });
 
-  const items = ((): ComposerCommandItem[] => {
+  const delegating =
+    delegateMenu && trigger?.kind === "slash-command" ? delegateQuery(trigger.query) : null;
+  const results = ((): ComposerCommandItem[] => {
     if (!trigger) return [];
+    if (delegateMenu && delegating !== null) return [...delegateMenu.itemsFor(delegating)];
 
     if (trigger.kind === "pull-request") {
       return pullRequestSearch.entries.map((entry) => ({
@@ -479,6 +578,8 @@ export function useComposerCommandMenu({
           offersFreshSession: onFreshSession !== undefined,
           offersSideChat,
           offersSecret: onAddSecret !== undefined,
+          offersDelegate: delegateMenu !== undefined,
+          offersWrapped: onOpenWrapped !== undefined,
           selectedProviderStatus: selectedProviderStatus
             ? {
                 ...selectedProviderStatus,
@@ -605,7 +706,7 @@ export function useComposerCommandMenu({
               environmentId,
               linkedEnvironments,
               excludeThreadId: currentThreadId,
-              query: trigger.query,
+              query: pathQuery,
               now,
               threadOpens,
             },
@@ -614,20 +715,20 @@ export function useComposerCommandMenu({
         : [];
       const environmentItems = environmentId
         ? matchComposerEnvironmentItems(
-            { environments, linkedEnvironments, environmentId, query: trigger.query },
+            { environments, linkedEnvironments, environmentId, query: pathQuery },
             messages,
           )
         : [];
       const modelItems =
         modelOptions && modelProviders
-          ? buildComposerModelItems(modelOptions, trigger.query, modelProviders)
+          ? buildComposerModelItems(modelOptions, pathQuery, modelProviders)
           : [];
       return [
         ...threadItems,
         ...environmentItems,
         ...modelItems,
         ...(environmentId
-          ? matchComposerProjectItems({ projects, environmentId, query: trigger.query }).map(
+          ? matchComposerProjectItems({ projects, environmentId, query: pathQuery }).map(
               (item) => ({ ...item, kind: "directory" as const }),
             )
           : []),
@@ -636,7 +737,7 @@ export function useComposerCommandMenu({
           return {
             id: `path:${entry.path}`,
             type: "path" as const,
-            path: entry.path,
+            path: projectPanelPath(entry.path),
             kind: entry.kind,
             label: parts[parts.length - 1] ?? entry.path,
             description: parts.length > 1 ? parts.slice(0, -1).join("/") : "",
@@ -647,6 +748,24 @@ export function useComposerCommandMenu({
 
     return [];
   })();
+  const { items, trigger: settledTrigger } = settleComposerSearch({
+    trigger,
+    results,
+    // Found threads reach `threadShells` only by the time their search has settled.
+    isPending:
+      pathSearch.isPending ||
+      threadSearch.isPending ||
+      (threadSearch.query !== "" && !threadSearch.isSettled),
+  });
+  if (settledTrigger !== trigger) {
+    setPreviousMenu(
+      settledTrigger && {
+        ownerKey,
+        selectionEnd: selection.end,
+        snapshot: { text: draftMessage, cursor: triggerCursor, trigger: settledTrigger },
+      },
+    );
+  }
 
   const insertSkillText = useStableCallback(
     (input: {
@@ -702,15 +821,17 @@ export function useComposerCommandMenu({
       const end = rangeEnd + offset;
       const extended = /\S/u.test(text[end] ?? "") && text[end] !== draftMessage[rangeEnd];
       if (extended && live.end <= end) return;
-      const mapped = detectComposerMenuTrigger(text, extended ? live.end : end);
+      const mapped = detectComposerMenuTrigger(text, extended ? live.end : end, {
+        text: null,
+        cursor: end,
+        trigger: { ...trigger, rangeStart: rangeStart + offset, rangeEnd: end },
+      });
       if (!mapped || mapped.kind !== trigger.kind || mapped.rangeStart !== rangeStart + offset)
         return;
       active = mapped;
       if (
         (item.type === "provider-slash-command" ||
-          (item.type === "slash-command" &&
-            item.command !== "model" &&
-            item.command !== "secret")) &&
+          (item.type === "slash-command" && !isInlineComposerCommand(item.command))) &&
         !isTriggerAtPromptStart(text, active)
       )
         return;
@@ -860,6 +981,11 @@ export function useComposerCommandMenu({
       onOpenModelPicker();
       return;
     }
+    if (item.type === "slash-command" && item.command === "wrapped" && onOpenWrapped) {
+      clearTrigger();
+      onOpenWrapped();
+      return;
+    }
     if (item.type === "slash-command" && item.command === "secret" && onAddSecret) {
       const cleared = replaceTextRange(text, active.rangeStart, active.rangeEnd, "");
       setSelection({ start: cleared.cursor, end: cleared.cursor });
@@ -876,6 +1002,7 @@ export function useComposerCommandMenu({
           draft.text === text &&
           draft.attachments.length === 0 &&
           draft.context === undefined &&
+          !appAtomRegistry.get(composerContextImportsAtom)[ownerKey] &&
           clearTrigger()
         );
       });
@@ -896,6 +1023,7 @@ export function useComposerCommandMenu({
       return;
     }
 
+    if (item.type === "delegate") delegateMenu?.onChosen(item.delegation);
     const result = resolveComposerCommandSelection({ draftMessage: text, trigger: active, item });
     setSelection({ start: result.cursor, end: result.cursor });
     onChangeDraftMessage(result.text);
@@ -914,7 +1042,9 @@ export function useComposerCommandMenu({
         ? pullRequestProjectId === null || pullRequestRepository === null
           ? gt`Pull requests are unavailable for this project.`
           : pullRequestSearch.error
-        : null,
+        : delegating !== null
+          ? messages(DELEGATE_NO_MATCH)
+          : null,
     onSelect,
   };
 }

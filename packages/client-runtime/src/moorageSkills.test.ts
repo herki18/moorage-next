@@ -3,8 +3,10 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildStarterSkillMd,
   diffSkillFiles,
+  SAVE_AS_SKILL_PROMPT,
   skillFileChanges,
   skillMdHead,
+  withSaveAsSkillPrompt,
   withSkillDescription,
 } from "./moorageSkills.ts";
 
@@ -60,4 +62,21 @@ describe("diffSkillFiles", () => {
       { path: "scripts/run.sh", text: "echo", executable: true },
     ]);
   });
+
+  // An empty text would replace the picture for good.
+  it("sends a file that is not text by its digest", () => {
+    const picture = (digest: string) => ({
+      ...file("assets/logo.png", ""),
+      binary: { digest: digest.repeat(64), bytes: 9 },
+    });
+    expect(skillFileChanges([picture("a")], [picture("b")])).toEqual([
+      { path: "assets/logo.png", binary: picture("b").binary, executable: false },
+    ]);
+  });
+});
+
+it("asking to save a skill keeps what is typed and adds the request once", () => {
+  const asked = withSaveAsSkillPrompt("Only for hotfixes.\n");
+  expect(asked).toBe(`Only for hotfixes.\n\n${SAVE_AS_SKILL_PROMPT}`);
+  expect(withSaveAsSkillPrompt(`${asked} Call it hotfix.`)).toBe(`${asked} Call it hotfix.`);
 });

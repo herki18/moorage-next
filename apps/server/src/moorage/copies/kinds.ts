@@ -4,6 +4,7 @@ import {
   INSTRUCTIONS_COPY,
   decodeInstructionsCopy,
 } from "../instructions/instructionCopyFormat.ts";
+import { decodeMcpServersCopy, MCP_SERVERS_COPY } from "../mcpServers/mcpServerCopyFormat.ts";
 import { SKILLS_COPY, skillsCopyReader } from "../skills/skillCopyFormat.ts";
 
 interface Tagged {
@@ -32,4 +33,5 @@ export interface CopyReader {
 export const RECEIVED_COPIES: ReadonlyMap<string, CopyReader> = new Map<string, CopyReader>([
   [INSTRUCTIONS_COPY, { read: decodeInstructionsCopy }],
   [SKILLS_COPY, skillsCopyReader],
+  [MCP_SERVERS_COPY, { read: decodeMcpServersCopy }],
 ]);

@@ -14,7 +14,10 @@ import {
   WORK_MENTION_BEFORE,
   workMentionWithTitle,
 } from "@t3tools/client-runtime/moorage-work-mentions";
-import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
+import {
+  formatComposerModelMention,
+  modelMentionLinkPattern,
+} from "@t3tools/client-runtime/composer-model-mentions";
 import type {
   SelectableMarkdownModel,
   SelectableMarkdownSkill,
@@ -174,15 +177,7 @@ export function buildEnrichedModelReferences(
 
 export function enrichedModelLinkRegex(models?: ReadonlyArray<SelectableMarkdownModel>) {
   if (!models?.length) return null;
-  const alternatives = models
-    .map((model) => model.source)
-    .sort((a, b) => b.length - a.length)
-    .map((source) => source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  // LRM and RLM can open a paragraph whose first word runs against the text direction.
-  return new RegExp(
-    `(?<![^\\s,(\\["'\\u200E\\u200F])(?:${alternatives.join("|")})(?=$|[\\s,"']|[.;:!?\\)\\]]+(?=$|[\\s,"']))`,
-    "u",
-  );
+  return new RegExp(modelMentionLinkPattern(models.map((model) => model.source)), "u");
 }
 
 export function enrichedModelReference(

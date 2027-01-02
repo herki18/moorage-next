@@ -83,6 +83,10 @@ vi.mock("../state/threadHandoff", () => ({
   openThreadHandoffDialog: () => {},
   readCanMoveThreads: () => false,
 }));
+vi.mock("../moorage/skills/saveAsSkill", () => ({
+  askToSaveAsSkill: () => {},
+  canSaveAsSkill: () => false,
+}));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
 vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
 vi.mock("../state/use-atom-command", () => ({
@@ -111,10 +115,13 @@ vi.mock("../sidebarProjectGrouping", () => ({
   buildPhysicalToLogicalProjectKeyMap: () => new Map(),
 }));
 vi.mock("../uiStateStore", () => ({
-  useUiStateStore: (select: (store: unknown) => unknown) =>
-    select({
-      markThreadUnread: () => recordEffect("mark-unread"),
-    }),
+  useUiStateStore: Object.assign(
+    (select: (store: unknown) => unknown) =>
+      select({
+        markThreadUnread: () => recordEffect("mark-unread"),
+      }),
+    { getState: () => ({ threadLastVisitedAtById: {} }) },
+  ),
 }));
 vi.mock("../components/ui/toast", () => ({
   stackedThreadToast: (toast: unknown) => toast,
@@ -137,7 +144,6 @@ vi.mock("./useHandleNewThread", () => ({
 vi.mock("./useSettings", () => ({
   useClientSettings: (select: (settings: unknown) => unknown) =>
     select({
-      confirmThreadDelete: true,
       confirmThreadArchive: true,
       timestampFormat: "12-hour",
     }),
@@ -155,7 +161,7 @@ vi.mock("./useThreadActions", () => ({
         "pinThread",
         "confirmAndUnpinThread",
         "archiveThread",
-        "deleteThread",
+        "confirmAndDeleteThread",
       ].map((action) => [
         action,
         async () => {
@@ -192,7 +198,7 @@ beforeEach(() => {
 });
 
 describe("thread menu permissions", () => {
-  it.each(["delete"] as const)("%s rechecks after the native menu closes", async (action) => {
+  it.each(["delete"] as const)("%s rechecks after the menu closes", async (action) => {
     state.granted.add("secondary");
     const choice = deferred<ThreadActionMenuId | null>();
     state.show.mockReturnValue(choice.promise);

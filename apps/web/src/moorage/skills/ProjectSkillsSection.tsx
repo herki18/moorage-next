@@ -15,6 +15,7 @@ import { useProducts } from "../products/store";
 import { ownSkillsOf, sameSkillName, skillsPageOf } from "./agentSkills";
 import { useSkillsHome, useThreadSkills } from "./data";
 import { KeepsNoSkills, OwnSkillName } from "./OwnSkill";
+import { SkillsWithoutDescription } from "./SkillFields";
 
 /** Some agents list skills folder by folder, and are asked for this folder while the page is open. */
 function FolderScan(input: {
@@ -121,12 +122,34 @@ export function ProjectSkillsSection({
               {own.some(({ name }) => sameSkillName(name, skill.name)) ? (
                 <span className="block text-warning-foreground">
                   {gt`Agents here also have their own skill with this name. Write $moorage:${{ name: skill.name }} for this one.`}
+                  {keepsSkills ? (
+                    <>
+                      {" "}
+                      <Link
+                        {...skillsPageOf(data?.projects ?? [], skill.name)}
+                        className="underline underline-offset-2"
+                      >
+                        <T>Hide theirs, under “Where it is on”</T>
+                      </Link>
+                    </>
+                  ) : null}
                 </span>
               ) : null}
             </>
           }
         />
       ))}
+      <SkillsWithoutDescription
+        className="px-4 py-3"
+        skills={managed
+          .filter(({ mode }) => mode === "listed")
+          .map(({ name, description, effectiveRev, scope }) => ({
+            name,
+            description,
+            rev: effectiveRev,
+            scope: scope.kind,
+          }))}
+      />
       {noneManaged ? (
         <SettingsRow
           title={<T>No skills from Moorage</T>}

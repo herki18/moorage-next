@@ -70,6 +70,7 @@ const layerSource = Layer.succeed(
       );
     },
     files: () => Effect.succeed([]),
+    fileContent: () => Effect.fail(new MoorageSkillUnavailableError({ operation: "query" })),
     copy: Effect.succeed(null),
     changes: Stream.empty,
   }),

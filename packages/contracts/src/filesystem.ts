@@ -45,6 +45,22 @@ export const FilesystemBrowseResult = Schema.Struct({
 });
 export type FilesystemBrowseResult = typeof FilesystemBrowseResult.Type;
 
+export const FilesystemRootKind = Schema.Literals(["home", "drive", "mount"]);
+export type FilesystemRootKind = typeof FilesystemRootKind.Type;
+
+export const FilesystemRoot = Schema.Struct({
+  kind: FilesystemRootKind,
+  path: NonBlankString,
+  label: Schema.optional(TrimmedNonEmptyString),
+});
+export type FilesystemRoot = typeof FilesystemRoot.Type;
+
+export const FilesystemRootsResult = Schema.Struct({
+  homePath: NonBlankString,
+  roots: Schema.Array(FilesystemRoot),
+});
+export type FilesystemRootsResult = typeof FilesystemRootsResult.Type;
+
 export const FilesystemBrowseFailure = Schema.Literals([
   "windows_path_unsupported",
   "current_project_required",

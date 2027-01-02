@@ -1,5 +1,7 @@
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
+import { startsWithDelegateCommand } from "@t3tools/client-runtime/moorage-delegation";
+import { DELEGATE_UNFINISHED } from "@t3tools/client-runtime/moorage-delegation-text";
 import { mSource, getLocale, msg, plural, part } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
@@ -36,12 +38,22 @@ export function getComposerPromptLengthValidationMessage(
   );
 }
 
+/** Why a prompt can't be sent as it stands. */
+export function getComposerPromptValidationMessage(
+  prompt: string,
+  resolve: MessageResolver = mSource,
+): string | null {
+  // Sent as it is, an agent would take the line for a command of its own.
+  if (startsWithDelegateCommand(prompt)) return resolve(DELEGATE_UNFINISHED);
+  return getComposerPromptLengthValidationMessage(prompt, resolve);
+}
+
 export function getComposerSubmissionValidationMessage(
   options: ComposerSubmissionInput,
   resolve: MessageResolver = mSource,
 ): string | null {
   return options.submissionTarget === "provider-turn"
-    ? getComposerPromptLengthValidationMessage(options.providerInput ?? options.prompt, resolve)
+    ? getComposerPromptValidationMessage(options.providerInput ?? options.prompt, resolve)
     : null;
 }
 

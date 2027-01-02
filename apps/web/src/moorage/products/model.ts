@@ -2,7 +2,7 @@ import {
   type Milestone,
   type ProjectEntry,
   type WorkRow,
-} from "@t3tools/client-runtime/moorage-sample-work";
+} from "@t3tools/client-runtime/moorage-work-shapes";
 
 export interface MilestoneView extends Milestone {
   readonly project: ProjectEntry;

@@ -1,6 +1,8 @@
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, NonNegativeInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ThreadEnvMode } from "./environment.ts";
+import { CheckoutFailure, CheckoutSetupRequest, CheckoutSetupSnapshot } from "./moorageCheckout.ts";
 import {
   SourceControlCloneProtocol,
   SourceControlProviderKind,
@@ -34,6 +36,8 @@ export const ProjectCloneSnapshot = Schema.Struct({
   /** Git has printed nothing for a while; `detail` is no longer current. Older servers omit it. */
   stalled: Schema.optionalKey(Schema.Boolean),
   error: Schema.NullOr(Schema.String.check(Schema.isMaxLength(PROJECT_CLONE_ERROR_MAX_LENGTH))),
+  failure: Schema.optionalKey(CheckoutFailure),
+  setup: Schema.optionalKey(CheckoutSetupSnapshot),
   startedAt: IsoDateTime,
   endedAt: Schema.NullOr(IsoDateTime),
   sequence: NonNegativeInt,
@@ -57,6 +61,10 @@ export const ProjectCloneStartInput = Schema.Struct({
   protocol: Schema.optional(SourceControlCloneProtocol),
   /** `/`-separated folder below the repository root that the project opens at once cloned. */
   subdirectory: Schema.optional(TrimmedNonEmptyString),
+  branch: Schema.optionalKey(TrimmedNonEmptyString),
+  setup: Schema.optionalKey(CheckoutSetupRequest),
+  /** Saved on the new project, unless the computer has a workspace chosen for all of them. */
+  defaultThreadEnvMode: Schema.optionalKey(ThreadEnvMode),
 });
 export type ProjectCloneStartInput = typeof ProjectCloneStartInput.Type;
 

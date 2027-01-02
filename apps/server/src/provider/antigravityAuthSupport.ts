@@ -20,6 +20,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as AcpErrors from "effect-acp/errors";
 
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
+import { isThreadFolderVariable } from "../moorage/storage/agentVariables.ts";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import {
   antigravityUserSkillDirectories,
@@ -131,13 +132,13 @@ export function antigravityAuthConfigIssue(auth: AntigravityAuthConfig): string 
     case "oauth-business":
       return auth.gcpProject && auth.gcpLocation
         ? null
-        : "Gemini Enterprise needs a GCP project and location in the Antigravity provider settings.";
+        : "Gemini Enterprise needs a Google Cloud project and region in the Antigravity provider settings.";
     case "gemini-api-key":
       return auth.apiKey ? null : "Enter a Gemini API key in the Antigravity provider settings.";
     case "agent-platform":
       return auth.apiKey || (auth.gcpProject && auth.gcpLocation)
         ? null
-        : "Agent Platform needs an API key, or a GCP project and location, in the Antigravity provider settings.";
+        : "Agent Platform needs an API key, or a Google Cloud project and region, in the Antigravity provider settings.";
   }
 }
 
@@ -198,6 +199,8 @@ export interface AntigravityInstanceDirectories {
   readonly profile: string;
   /** Per-process temp folders from earlier releases; the driver only sweeps leftovers here. */
   readonly runtimeTemp: string;
+  /** Shell shims of running shared processes. */
+  readonly shells: string;
 }
 
 /** Hashes the instance ID so case-only differences stay separate on case-insensitive filesystems. */
@@ -210,6 +213,7 @@ export const resolveAntigravityInstanceDirectories = Effect.fn(
   return {
     profile: path.join(stateDir, "providers", "antigravity", key),
     runtimeTemp: path.join(stateDir, "antigravity-tmp", key.slice(0, 12)),
+    shells: path.join(stateDir, "antigravity-shells"),
   } satisfies AntigravityInstanceDirectories;
 });
 
@@ -260,6 +264,28 @@ function antigravityEnvironment(
     ELECTRON_RUN_AS_NODE: "1",
   };
 }
+
+/**
+ * Separates what belongs to one thread, which a process that serves several must not carry. That is
+ * every T3 Code variable the thread adds: one left in would also keep each thread from sharing.
+ */
+export const splitSessionEnvironment = (
+  environment: NodeJS.ProcessEnv,
+  instanceEnvironment: NodeJS.ProcessEnv,
+) => {
+  const session: Record<string, string> = {};
+  const process: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(environment)) {
+    const inherited = instanceEnvironment[name];
+    const isFolder = isThreadFolderVariable(name);
+    if ((isFolder || /^T3(?:CODE)?_/.test(name)) && value !== inherited) {
+      if (value !== undefined) session[name] = value;
+      // Its launch replaces an inherited one by the folder that threads share.
+      if (isFolder && inherited !== undefined) process[name] = inherited;
+    } else process[name] = value;
+  }
+  return { session, process };
+};
 
 /** Bundled Python may look for certificates at paths absent on this Linux distribution. */
 export const resolveAntigravityCaBundle = Effect.fn("resolveAntigravityCaBundle")(function* (
@@ -347,6 +373,8 @@ class AntigravitySkillLinkError extends Schema.TaggedError<AntigravitySkillLinkE
 const antigravityUserConfigFiles = [
   ["AGENTS.md"],
   ["GEMINI.md"],
+  ["config", "AGENTS.md"],
+  ["config", "GEMINI.md"],
   ["config", "mcp_config.json"],
 ] as const;
 

@@ -41,10 +41,18 @@ const NAME_BYTES = 255;
 /** What both endings need, and the one the deleting itself adds. */
 const ENDING_BYTES = 2 * ".removing-123456".length;
 const ID = /^[0-9a-f]{6}$/;
+/** What the deleting puts at the end: the longer one is for what is left when the disk is full. */
+const REMOVING_ID = /^(?:[^/\\]{6}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 
 const notesOf = (stateDir: string) => NodePath.join(stateDir, "moorage-removals");
 const noteOf = (stateDir: string, id: string) => NodePath.join(notesOf(stateDir), `${id}.json`);
 const workerOf = (stateDir: string, id: string) => NodePath.join(notesOf(stateDir), `${id}.worker`);
+/**
+ * Where the deleting writes down its own other name. The note says that already, so nothing here
+ * reads it, and `clearNotes` takes one that was left.
+ */
+export const deletingMarkOf = (stateDir: string, id: string) =>
+  NodePath.join(notesOf(stateDir), `${id}.mark.new`);
 
 const codeOf = (cause: unknown) => (cause as NodeJS.ErrnoException).code;
 const lookAt = (target: string) =>
@@ -283,7 +291,7 @@ function forgetRecord({ admin, id }: Removal) {
 const isLeftOf = ({ deleting }: Removal, target: string) =>
   target === deleting ||
   (target.startsWith(`${deleting}.removing-`) &&
-    /^[^/\\]{6}$/.test(target.slice(`${deleting}.removing-`.length)));
+    REMOVING_ID.test(target.slice(`${deleting}.removing-`.length)));
 /** Everything a deletion that was cut off can have left. */
 export function leftToDelete(removal: Removal): ReadonlyArray<string> {
   const parent = NodePath.dirname(removal.deleting);

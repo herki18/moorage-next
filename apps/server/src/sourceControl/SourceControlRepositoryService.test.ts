@@ -725,3 +725,85 @@ it.effect("publish succeeds with status remote_added when the local repo has no 
     ),
   );
 });
+
+it.effect("clones the asked branch and says why a clone was refused", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const parent = yield* fs.makeTempDirectoryScoped({ prefix: "t3-clone-branch-" });
+    const calls: Array<ReadonlyArray<string>> = [];
+    const error = yield* Effect.gen(function* () {
+      const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+      return yield* Effect.flip(
+        service.cloneRepository(
+          { remoteUrl: CLONE_URLS.url, destinationPath: path.join(parent, "t3code") },
+          { branch: "release/2" },
+        ),
+      );
+    }).pipe(
+      Effect.provide(
+        layer({
+          git: {
+            execute: (input) =>
+              Effect.gen(function* () {
+                calls.push(input.args);
+                yield* (
+                  input.progress?.onStderrLine?.("remote: Repository not found.") ?? Effect.void
+                );
+                return yield* new GitCommandError({
+                  operation: input.operation,
+                  command: "git",
+                  cwd: input.cwd,
+                  detail: "Git command exited with a non-zero status.",
+                  exitCode: 128,
+                });
+              }),
+          },
+        }),
+      ),
+    );
+
+    assert.deepStrictEqual(calls, [
+      ["clone", "--progress", "--branch", "release/2", "--", CLONE_URLS.url, "t3code"],
+    ]);
+    assert.strictEqual(error.reason, "no-access");
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("tells a taken folder from one that already holds the repository", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const parent = yield* fs.makeTempDirectoryScoped({ prefix: "t3-clone-taken-" });
+    const taken = path.join(parent, "taken");
+    const checkout = path.join(parent, "checkout");
+    yield* fs.makeDirectory(path.join(taken, "src"), { recursive: true });
+    yield* fs.makeDirectory(path.join(checkout, ".git"), { recursive: true });
+    const reasonFor = (destinationPath: string) =>
+      Effect.gen(function* () {
+        const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+        const error = yield* Effect.flip(
+          service.prepareClone({ remoteUrl: CLONE_URLS.url, destinationPath }),
+        );
+        return error.reason;
+      }).pipe(
+        Effect.provide(
+          layer({
+            git: {
+              execute: (input) =>
+                Effect.succeed({
+                  ...processOutput(),
+                  stdout:
+                    input.args.join(" ") === "remote get-url origin"
+                      ? `${CLONE_URLS.sshUrl}\n`
+                      : "",
+                }),
+            },
+          }),
+        ),
+      );
+
+    assert.strictEqual(yield* reasonFor(taken), "destination-taken");
+    assert.strictEqual(yield* reasonFor(checkout), "existing-checkout");
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);

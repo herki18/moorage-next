@@ -633,7 +633,7 @@ function PageArtifactPanel({
 function useMadeFor(environmentId: EnvironmentId, slug: string) {
   const scope = scopeOf(useScope(slug), useProjects());
   const here = scope?.checkouts.filter((folder) => folder.environmentId === environmentId) ?? [];
-  const folder = defaultCheckout(here, environmentId);
+  const folder = defaultCheckout(here, environmentId, scope?.projects ?? []);
   const [repositoryKey] = scope?.keys ?? [];
   const madeFor: MadeFor = folder
     ? { projectId: folder.id }

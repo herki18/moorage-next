@@ -7,6 +7,7 @@ import {
 import { isLikelyExecutableScript, normalizeSkillPath } from "@t3tools/shared/moorageSkillBundle";
 
 import { readSkillZip } from "./bundleHelpers";
+import { skillContentOf } from "./skillContent";
 
 /** Something chosen for import, before it is known whether a skill can hold it. */
 export interface ImportEntry {
@@ -19,14 +20,7 @@ export interface ImportEntry {
   } | null;
 }
 
-export type LeftOutReason =
-  | "outside"
-  | "name"
-  | "second"
-  | "not-text"
-  | "too-large"
-  | "unreadable"
-  | "twice";
+export type LeftOutReason = "outside" | "name" | "second" | "too-large" | "unreadable" | "twice";
 
 export interface LeftOutFile {
   readonly path: string;
@@ -35,67 +29,87 @@ export interface LeftOutFile {
   readonly named: boolean;
 }
 
-export type SkillImport =
-  | { readonly problem: "no-skill" | "several-skills" }
-  | {
-      readonly problem: null;
-      /** The name of the skill's folder, empty when it is not known. */
-      readonly folder: string;
-      readonly files: ReadonlyArray<MoorageSkillFile>;
-      readonly leftOut: ReadonlyArray<LeftOutFile>;
-    };
+export interface ImportedSkill {
+  /** Where its folder is among what was chosen, ending with a slash; empty for the top. */
+  readonly folder: string;
+  readonly files: ReadonlyArray<MoorageSkillFile>;
+  readonly leftOut: ReadonlyArray<LeftOutFile>;
+}
+
+export interface SkillImport {
+  readonly skills: ReadonlyArray<ImportedSkill>;
+  /** What belongs to none of them. */
+  readonly outside: ReadonlyArray<LeftOutFile>;
+}
 
 /** What a computer or Git adds by itself. Nobody misses it, so it is not named as left out. */
 const NOT_OF_THE_SKILL =
   /(?:^|\/)(?:\.git|node_modules|__MACOSX|\.DS_Store|Thumbs\.db|desktop\.ini)(?:\/|$)/;
 const SKILL_MD = "SKILL.md";
-const utf8 = new TextDecoder("utf-8", { fatal: true });
 
-function textOf(bytes: Uint8Array): string | null {
-  if (bytes.includes(0)) return null;
-  try {
-    return utf8.decode(bytes);
-  } catch {
-    return null;
+/** What stands outside the skills' folders, named once however much is in it. */
+function outsideName(path: string, folders: ReadonlyArray<string>): string {
+  const segments = path.split("/");
+  for (let depth = 1; depth < segments.length; depth += 1) {
+    const name = `${segments.slice(0, depth).join("/")}/`;
+    if (!folders.some((folder) => folder.startsWith(name))) return name;
   }
+  return path;
 }
 
-/** What stands beside the skill's folder, named once however much is in it. */
-function besideFolder(path: string, folder: string): string {
-  const [of, segments] = [folder.split("/"), path.split("/")];
-  const apart = segments.findIndex((segment, index) => segment !== of[index]);
-  const name = segments.slice(0, apart + 1).join("/");
-  return apart === segments.length - 1 ? name : `${name}/`;
-}
+const isNamedIn = (files: ReadonlyArray<MoorageSkillFile>, path: string) =>
+  files.some(({ text }) => text.includes(path));
 
-/** The one skill among the entries, wherever in them its folder is, and what of it can't come along. */
+/** Every skill among the entries, wherever its folder is, and what can't come along. */
 export async function readSkillImport(entries: ReadonlyArray<ImportEntry>): Promise<SkillImport> {
   const own = entries.flatMap((entry) => {
     const path = entry.path.replaceAll("\\", "/").replace(/^(?:\.?\/)+/, "");
     return path === "" || NOT_OF_THE_SKILL.test(path) ? [] : [{ ...entry, path }];
   });
-  const folders = own.flatMap(({ path }) =>
+  const withSkillMd = own.flatMap(({ path }) =>
     path === SKILL_MD || path.endsWith(`/${SKILL_MD}`) ? [path.slice(0, -SKILL_MD.length)] : [],
   );
-  const depth = (folder: string) => folder.split("/").length;
-  const top = Math.min(...folders.map(depth));
-  const [folder, another] = folders.filter((candidate) => depth(candidate) === top);
-  if (folder === undefined) return { problem: "no-skill" };
-  if (another !== undefined) return { problem: "several-skills" };
+  // One inside another is a part of that one, which a skill can't hold.
+  const folders = withSkillMd
+    .filter((folder) => !withSkillMd.some((other) => other !== folder && folder.startsWith(other)))
+    .toSorted();
+  const byFolder = new Map<string, Array<ImportEntry>>(folders.map((folder) => [folder, []]));
+  const beside = new Set<string>();
+  for (const entry of own) {
+    const folder = folders.find((candidate) => entry.path.startsWith(candidate));
+    if (folder === undefined) beside.add(outsideName(entry.path, folders));
+    else byFolder.get(folder)!.push(entry);
+  }
+  const skills: Array<ImportedSkill> = [];
+  for (const [folder, inside] of byFolder) skills.push(await readSkill(folder, inside));
+  const all = skills.flatMap(({ files }) => files);
+  return {
+    skills,
+    outside: [...beside].map((path) => ({
+      path,
+      reason: "outside",
+      named: isNamedIn(all, path),
+    })),
+  };
+}
 
+async function readSkill(
+  folder: string,
+  entries: ReadonlyArray<ImportEntry>,
+): Promise<ImportedSkill> {
   const files: Array<MoorageSkillFile> = [];
   const leftOut: Array<Omit<LeftOutFile, "named">> = [];
   const seen = new Set<string>();
-  const beside = new Set<string>();
   let totalBytes = 0;
-  for (const { path: written, file } of own) {
+  // SKILL.md first, so its name and description are there however much of the rest is read.
+  const inOrder = entries.toSorted(
+    (left, right) =>
+      Number(right.path === folder + SKILL_MD) - Number(left.path === folder + SKILL_MD),
+  );
+  for (const { path: written, file } of inOrder) {
     // The skill can't be kept then, and says so; the rest of a huge folder is not read for that.
     if (files.length > MOORAGE_SKILL_MAX_FILES || totalBytes > MOORAGE_SKILL_MAX_BUNDLE_BYTES)
       break;
-    if (!written.startsWith(folder)) {
-      beside.add(besideFolder(written, folder));
-      continue;
-    }
     const path = written.slice(folder.length);
     const kept = normalizeSkillPath(path);
     const leave = (reason: LeftOutReason) => void leftOut.push({ path, reason });
@@ -105,34 +119,30 @@ export async function readSkillImport(entries: ReadonlyArray<ImportEntry>): Prom
     else if (file.size > MOORAGE_SKILL_MAX_FILE_BYTES) leave("too-large");
     else {
       const bytes = await file.read().catch(() => null);
-      const text = bytes === null ? null : textOf(bytes);
       if (bytes === null) leave("unreadable");
-      else if (text === null) leave("not-text");
       else {
+        const content = skillContentOf(kept, bytes);
         seen.add(kept.toLowerCase());
         totalBytes += bytes.byteLength;
         files.push({
           path: kept,
-          text,
-          executable: file.executable || isLikelyExecutableScript(kept, text),
+          ...content,
+          executable:
+            file.executable ||
+            (content.binary === undefined && isLikelyExecutableScript(kept, content.text)),
         });
       }
     }
   }
-  for (const path of beside) leftOut.push({ path, reason: "outside" });
   files.sort(
     (left, right) =>
       Number(right.path === SKILL_MD) - Number(left.path === SKILL_MD) ||
       (left.path < right.path ? -1 : 1),
   );
   return {
-    problem: null,
-    folder: folder.split("/").at(-2) ?? "",
+    folder,
     files,
-    leftOut: leftOut.map((entry) => ({
-      ...entry,
-      named: files.some(({ text }) => text.includes(entry.path)),
-    })),
+    leftOut: leftOut.map((entry) => ({ ...entry, named: isNamedIn(files, entry.path) })),
   };
 }
 

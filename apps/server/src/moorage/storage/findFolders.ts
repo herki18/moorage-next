@@ -26,7 +26,7 @@ import type { StorageThread } from "./storageThreads.ts";
 
 const LOOKED_AT_IN_A_FOLDER = 2_000;
 /** What a removal that was cut off halfway through leaves behind has this at the end. */
-const REMOVING = /\.removing-.{6}$/;
+const REMOVING = /\.removing-(?:.{6}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 
 export interface FoundFolder {
   readonly kind: StorageEntry["kind"];

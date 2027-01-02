@@ -14,6 +14,7 @@ import * as ProductStore from "../products/ProductStore.ts";
 import { repositoryKey } from "../products/repository.ts";
 import { computeResolvedSetDigest } from "./bundleValidation.ts";
 import {
+  binariesOf,
   decodeSkillFiles,
   decodeSkillsCopy,
   encodeSkillFiles,
@@ -43,18 +44,20 @@ export const skillCopySource = Effect.gen(function* () {
   const source = foundSkills.value;
   const products = foundProducts.value;
 
+  type Named = Pick<SkillsCopy["skills"][number], "blob" | "binaries">;
   /** By the skill's own digest. A version never changes, so its files are read once to name them. */
-  const blobOf = new Map<string, string>();
+  const namedOf = new Map<string, Named>();
   const versionOf = new Map<string, SkillVersion>();
-  const bytesOf = (skill: SkillVersion) =>
-    source.files(skill).pipe(Effect.flatMap(encodeSkillFiles));
-  const nameBlob = Effect.fnUntraced(function* (skill: SkillVersion) {
-    const known = blobOf.get(skill.digest);
+  const nameBlobs = Effect.fnUntraced(function* (skill: SkillVersion) {
+    const known = namedOf.get(skill.digest);
     if (known !== undefined) return known;
-    const blob = copyDigest(yield* bytesOf(skill));
-    blobOf.set(skill.digest, blob);
+    const files = yield* source.files(skill);
+    const blob = copyDigest(yield* encodeSkillFiles(files));
+    const binaries = binariesOf(files);
+    const named: Named = binaries.length === 0 ? { blob } : { blob, binaries };
+    namedOf.set(skill.digest, named);
     versionOf.set(blob, skill);
-    return blob;
+    return named;
   });
 
   return [
@@ -79,7 +82,7 @@ export const skillCopySource = Effect.gen(function* () {
             const identity = identityOf(skill);
             let place = places.get(identity);
             if (place === undefined) {
-              place = skills.push({ ...skill, blob: yield* nameBlob(skill) }) - 1;
+              place = skills.push({ ...skill, ...(yield* nameBlobs(skill)) }) - 1;
               places.set(identity, place);
             }
             at.push(place);
@@ -88,15 +91,18 @@ export const skillCopySource = Effect.gen(function* () {
         }
         return {
           body: yield* encodeSkillsCopy({ skills, repositories }),
-          blobs: [...new Set(skills.map(({ blob }) => blob))],
+          blobs: [...new Set(skills.flatMap(({ blob, binaries = [] }) => [blob, ...binaries]))],
         };
       }).pipe(Effect.withSpan("skillCopySource.body")),
       blob: Effect.fn("skillCopySource.blob")(function* (digest: string) {
         const version = versionOf.get(digest);
-        if (version === undefined) return null;
-        return yield* bytesOf(version).pipe(
-          Effect.catchTags({ MoorageSkillNotFoundError: () => Effect.succeed(null) }),
-        );
+        if (version === undefined) return yield* source.fileContent(digest);
+        return yield* source
+          .files(version)
+          .pipe(
+            Effect.flatMap(encodeSkillFiles),
+            Effect.catchTags({ MoorageSkillNotFoundError: () => Effect.succeed(null) }),
+          );
       }),
     } satisfies CopySource,
   ];
@@ -125,7 +131,7 @@ const makeCopied = (copies: ReceivedCopies.ReceivedCopies["Service"]) => {
       const given = found?.content.repositories[key];
       if (found === null || given === undefined) return null;
       const skills = given.skills.map((place) => {
-        const { blob: _, ...skill } = found.content.skills[place]!;
+        const { blob: _, binaries: __, ...skill } = found.content.skills[place]!;
         return skill;
       });
       return {
@@ -147,6 +153,16 @@ const makeCopied = (copies: ReceivedCopies.ReceivedCopies["Service"]) => {
       // The newest copy can still have this version.
       Effect.retry({ times: 2, while: (error) => error._tag === "CopyReplacedError" }),
       // Not "no such skill": a thread would then go on without it, on the strength of half a set.
+      Effect.catch(unreadable),
+    ),
+    fileContent: Effect.fn("SkillSource.fileContent")(
+      function* (digest) {
+        const copy = yield* copies.read(SKILLS_COPY);
+        if (copy === null)
+          return yield* new ReceivedCopies.CopyReplacedError({ kind: SKILLS_COPY });
+        return yield* copy.blob(digest);
+      },
+      Effect.retry({ times: 2, while: (error) => error._tag === "CopyReplacedError" }),
       Effect.catch(unreadable),
     ),
     copy: copies.read(SKILLS_COPY).pipe(

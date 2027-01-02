@@ -3,6 +3,7 @@ import {
   SKILL_REJECT_QUESTION,
   skillActorLabel,
   skillNewPlaceText,
+  skillNextMessageText,
   skillNoticeText,
   skillProposalBlock,
   skillWarningText,
@@ -21,6 +22,7 @@ import * as Dialog from "../components/ui/Dialog";
 import { Notice } from "../components/ui/Notice";
 import { useProducts } from "./products";
 import { SkillFileDiffs, useSkillFileDiffs } from "./SkillFileDiffs";
+import { SkillRisks } from "./SkillRisks";
 import { approveSkillProposal, rejectSkillProposal, useProposalFiles } from "./skillsServer";
 
 /** One suggestion with what it changes, and the decision. `skill` is null for a new one. */
@@ -52,6 +54,9 @@ export function SkillSuggestion({
   const current = files?.proposal ?? proposal;
   const decided = current.status !== "pending";
   const block = skillProposalBlock(current, skill, m);
+  const reach = proposal.isNew
+    ? skillNewPlaceText(proposal.scope, products, m)
+    : skill && skillNextMessageText(skill, products, m);
   const { fromSource, warnings, notices, actor } = proposal;
   const { thread } = actor;
   // A warning already says what the notice of the same name would.
@@ -113,6 +118,22 @@ export function SkillSuggestion({
         </Text>
       </View>
 
+      {reach === null || decided || block !== null ? null : (
+        <Text className="text-sm font-t3-medium text-foreground">{reach}</Text>
+      )}
+
+      {warnings.map((warning) => (
+        <Notice
+          key={warning}
+          tone="danger"
+          icon="exclamationmark.triangle"
+          message={skillWarningText(warning, m)}
+        />
+      ))}
+      {decided || files === null ? null : (
+        <SkillRisks before={files.baseFiles} after={files.files} />
+      )}
+
       {proposal.note === "" ? null : (
         <View className="gap-0.5">
           <Text className="text-xs font-t3-medium text-foreground-muted">
@@ -142,14 +163,6 @@ export function SkillSuggestion({
           message={gt`This skill was also changed here. Approving replaces those changes.`}
         />
       ) : null}
-      {warnings.map((warning) => (
-        <Notice
-          key={warning}
-          tone="danger"
-          icon="exclamationmark.triangle"
-          message={skillWarningText(warning, m)}
-        />
-      ))}
       {otherNotices.map((notice) => (
         <Notice
           key={`${notice.code}:${notice.path}`}
@@ -187,11 +200,6 @@ export function SkillSuggestion({
             onChangeText={setNote}
             className="rounded-xl border border-border bg-input px-3 py-2 text-base text-foreground"
           />
-          {proposal.isNew && block === null ? (
-            <Text className="text-sm text-foreground">
-              {skillNewPlaceText(proposal.scope, products, m)}
-            </Text>
-          ) : null}
           {hidden.length === 0 ? null : (
             <Text
               accessibilityLiveRegion="polite"

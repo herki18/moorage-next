@@ -1,7 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
 import { useAtomValue } from "@effect/atom-react";
 import { wholeWorkRow } from "@t3tools/client-runtime/moorage-work";
-import type { WorkRow } from "@t3tools/client-runtime/moorage-sample-work";
+import type { WorkRow } from "@t3tools/client-runtime/moorage-work-shapes";
 import {
   type AtomCommand,
   runAtomCommand,

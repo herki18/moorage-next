@@ -1,6 +1,7 @@
 import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts/worktreeSetup";
 import * as DateTime from "effect/DateTime";
+import { type M, msg } from "gt-i18n";
 
 type SetupRun = Pick<OrchestrationV2Run, "startedAt" | "status" | "userMessageId" | "requestedAt">;
 
@@ -29,7 +30,40 @@ export function resolveVisibleWorktreeSetup(input: {
   if (latestFollowUp !== null && !worktreeSetupSettledAfter(snapshot, latestFollowUp)) return null;
   if (snapshot.phase !== "done") return snapshot;
   if (!input.runs.some((run) => run.startedAt !== null)) return snapshot;
-  return snapshot.stages.some((stage) => stage.status === "failed") ? snapshot : null;
+  return snapshot.stages.some((stage) => stage.status === "failed") ||
+    startedFromLastDownload(snapshot)
+    ? snapshot
+    : null;
+}
+
+/** Moorage Next: the remote could not be reached, which nothing else on the page says. */
+const startedFromLastDownload = (snapshot: WorktreeSetupSnapshot) =>
+  snapshot.stages.some(({ id, status }) => id === "fetch" && status === "warning");
+
+/**
+ * What a phone still says of a setup once the agent has started: that it failed, or that the thread
+ * started from the last download.
+ */
+export function worktreeSetupAftermath(
+  snapshot: WorktreeSetupSnapshot,
+): "failed" | "last-download" | null {
+  if (
+    snapshot.phase === "failed" ||
+    snapshot.phase === "cancelled" ||
+    (snapshot.phase === "done" &&
+      snapshot.stages.some((stage) => stage.id === "setup-script" && stage.status === "failed"))
+  )
+    return "failed";
+  return snapshot.phase === "done" && startedFromLastDownload(snapshot) ? "last-download" : null;
+}
+
+/** What the card of a finished setup is called. */
+export function worktreeReadyLabel(snapshot: WorktreeSetupSnapshot, resolve: M): string {
+  if (snapshot.stages.some((stage) => stage.status === "failed"))
+    return resolve(msg("Worktree ready, setup script failed"));
+  return startedFromLastDownload(snapshot)
+    ? resolve(msg("Worktree ready, from the last download"))
+    : resolve(msg("Worktree ready"));
 }
 
 /**

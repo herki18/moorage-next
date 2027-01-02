@@ -1,55 +1,5 @@
-/**
- * Prototype stand-in for a Product's Goals. A Goal says what should always be true of the Product,
- * so it has no end: how it is going is worked out from its target and what was measured.
- */
-
-export interface GoalReading {
-  readonly hoursAgo: number;
-  readonly value: number;
-}
-
-export interface GoalCheck {
-  readonly hoursAgo: number;
-  readonly by: string;
-  readonly good: boolean;
-  readonly words?: string;
-}
-
-export type GoalMeasure =
-  | {
-      readonly kind: "number";
-      readonly target: number;
-      /** Which side of the target is good. */
-      readonly good: "under" | "over";
-      /** As it follows a number, with its space: " s", "%". */
-      readonly unit: string;
-      /** Where the number comes from, after "Measured 5 hours ago". */
-      readonly source: string;
-      /** Oldest first, never empty. */
-      readonly readings: ReadonlyArray<GoalReading>;
-    }
-  /** No number can say it, so a person checks it. Newest first, never empty. */
-  | { readonly kind: "by-hand"; readonly checks: ReadonlyArray<GoalCheck> }
-  | { readonly kind: "missing"; readonly needs: string };
-
-export interface GoalEvent {
-  readonly kind: "set" | "target" | "note" | "retired" | "brought-back";
-  readonly hoursAgo: number;
-  readonly by: string;
-  readonly words?: string;
-  readonly thread?: string;
-  readonly target?: { readonly was: string; readonly now: string };
-}
-
-export interface Goal {
-  /** Its number, which no other Goal, Milestone or item has. The address and its items name it. */
-  readonly key: string;
-  readonly name: string;
-  readonly why: string;
-  readonly measure: GoalMeasure;
-  readonly retired?: boolean;
-  readonly events: ReadonlyArray<GoalEvent>;
-}
+/** The Goals of a made-up Product. */
+import type { Goal, GoalReading } from "./moorageWorkShapes.ts";
 
 /** One reading a week, oldest first; the last one was taken `hoursAgo`. */
 export const weekly = (

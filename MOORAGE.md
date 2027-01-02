@@ -36,9 +36,17 @@ fork's file.
   "T3 Code" (and "T3 thread", "T3 server" and similar), including the translations, the page title
   and the web app manifest. Upstream's text and translation files stay unchanged. Names of T3's own
   services (T3 Connect, T3 Chat, the T3 team) stay as they are. It does not run in tests, on
-  server-written text or on the fork's own sample items.
+  server-written text or on the fork's own sample items. The same file gives the page for a failed
+  start (`apps/web/src/lib/bootError.ts`) our bug form and releases, and takes out its triage command,
+  which installs T3 Code and reports to it. The build stops when T3 Code changes those lines; fix the
+  list there. The bug form opens only while Issues are switched on in the repository's settings.
+- `apps/web/vite.config.ts`: a web app built by hand links its version and release notes to our
+  releases. On GitHub T3 Code's own setting already gives this repository.
 - `apps/web/src/components/T3Wordmark.tsx`: draws Moorage Next's mark instead of upstream's
   wordmark; `SidebarChrome.tsx` and `ui/standalone-page.tsx` print the product name beside it.
+  `t3WordmarkPath.ts` beside it gives T3 Code's Wrapped the same mark, and `wrapped/shareCard.ts`
+  prints the product name on the picture people share. The phone apps show that picture from a
+  generated file: after changing either, run `node scripts/generate-mobile-wrapped.ts`.
 - Browser icons: `apps/web/src/moorage/appIcon.ts` holds the two designs drawn so far and the one in
   use. `scripts/moorage-next/icons.ts` draws it into `apps/web/public` (the installed version) and
   `apps/web/public/dev-version` (the dev version), and `icons.ts sheet <png>` pictures both designs
@@ -55,6 +63,20 @@ fork's file.
   - Data folder `~/.moorage-next` when `T3CODE_HOME` is not set: `DesktopStatePaths.ts`, and inside
     WSL `apps/desktop/src/wsl/DesktopWslEnvironment.ts`. The server the app starts is given this
     folder.
+  - A computer added over SSH: the desktop build puts our release address and folder into T3 Code's
+    scripts (`packages/ssh/src/tunnel.ts`) through the same build step as the server's
+    (`scripts/lib/moorage-next-identity.ts`, its shell parts in `moorage-next-ssh.ts`). It needs both
+    files, because our server in `~/.t3` would open T3 Code's live data. The scripts look for the
+    folder that `moorage-next.service` names, then `~/.local/share/moorage-next/home`, and use
+    `~/.moorage-next` when neither is there. They keep the version that runs or that the service
+    starts; otherwise they install the newest release, which
+    `apps/desktop/src/moorage/sshRelease.ts` looks up, as the app's own version is T3 Code's.
+    `scripts/moorage-next/ssh-connect.test.ts` runs them beside a T3 Code that must stay the same. They also set
+    `T3CODE_HOME` to that folder for every program they start, because the login shell there can name
+    T3 Code's, and never use a `t3` they find on `PATH`.
+  - Advice about a server that holds the data folder names our command, not `t3` or `npx t3@latest`:
+    `withOwnCommands` in `productName.ts`, put into `DesktopHomeOwner.ts` and `DesktopWslBackend.ts` by
+    the same build step. It changes the text after the translation, which T3 Code's words look up.
   - Electron profile `moorage-next`, which also holds the single-instance lock: `DesktopUserData.ts`.
     It never copies from T3 Code's profiles, and `DesktopLegacyLocalStorage.ts` never imports their
     settings.
@@ -63,28 +85,49 @@ fork's file.
     `DesktopClerk.ts` (incoming links and Clerk's sign-in callback), `DesktopLinuxUrlHandler.ts`,
     `DesktopPreReadyPlatform.ts` and `DesktopLifecycle.ts`. The window still loads from
     `t3code://app`: that scheme lives only inside the app, and servers and Clerk expect that origin.
+  - The name Clerk's device list shows for a sign-in: `RemoteRequestHeaders.ts`. It matters only in a
+    build with a Clerk key, which our releases don't have.
   - App ID, Linux desktop entry and window class: `DesktopEnvironment.ts`,
     `DesktopEarlyElectronStartup.ts`.
   - The command the app puts on `PATH` is `moorage-next` (never `t3`): `DesktopCliShim.ts`,
     `DesktopCliCommand.ts`, and inside WSL in WSL-only mode `apps/desktop/src/wsl/wslCliCommand.ts`
     (which also reads `~/.moorage-next`).
-  - Packaging: app ID, schemes, program name, `.deb` package name and paths in
+  - Packaging: app ID, schemes, program name, home page, `.deb` package name, maintainer and paths in
     `scripts/build-desktop-artifact.ts`, and
     `apps/desktop/resources/linux/io.github.herki18.MoorageNext.metainfo.xml`.
   - The start-up recovery screen's releases link uses `RELEASE_REPOSITORY` from the same file:
     `RELEASES_URL` in `DesktopStartupRecovery.ts`. No check guards it, so on a conflict keep our
     line, and after a sync search `apps/desktop` for `pingdotgg/t3code`.
+  - So does the link to the commit a phone app was built from: `packages/client-runtime/src/appCommit.ts`.
 - The server's release source, background service and data folder:
   `scripts/lib/moorage-next-identity.ts` puts the names from `productName.ts` in when the server is
   built, so upstream's files and the tests that name T3 Code's merge unchanged. A build stops when
-  upstream has changed one of those lines; fix the list there, never the check. A server run from
+  upstream has changed one of those lines, also the desktop app's; fix the list there, never the check. A server run from
   source (`vp run dev`, `node src/bin.ts`) still has T3 Code's names.
-- Automatic updates: `apps/server/src/moorage/AutomaticUpdates.ts`, its switch in
-  `apps/web/src/moorage/updates/`, and the `automaticServerUpdates` setting in
-  `packages/contracts/src/settings.ts` (also listed in the managed-policy baseline,
-  `apps/server/src/policy/fixtures/current.json`). The launcher (`serviceLauncher.ts`) also saves and
-  puts back our own databases with T3 Code's (`apps/server/src/moorage/companionDatabases.ts`) and
-  refreshes the Linux build service's stable runtime copy
+- The help for a refused update is `docs/user/update-refused.md`, as T3 Code's page has people stop
+  T3 Code's service. The list above puts its address in, and `splitMoreInfoLink` in
+  `packages/client-runtime/src/state/server.ts` lets both addresses become a link.
+- Updates: `apps/server/src/moorage/ServerUpdateDrain.ts` looks for new versions, downloads them and
+  installs them once no agent works. Its switch is in `apps/web/src/moorage/updates/`, and the
+  `automaticServerUpdates` setting in `packages/contracts/src/settings.ts` (also listed in the
+  managed-policy baseline, `apps/server/src/policy/fixtures/current.json`). T3 Code's own loop in
+  `cloud/selfUpdate.ts` does not run in our server (`make(false)` in its `layer`), or each version
+  would be fetched twice; its tests still run it. So what that loop learns in a merge, such as a new
+  reason not to look, must be taken over by hand in `checkForNewRelease` and `ensureStaged`. Ours
+  fills T3 Code's `RefusedUpdates` and calls its `pruneRuntimes`, which decides what may be removed.
+- What an update's drain held starts by itself on the next server. `moorage/drainHeldRuns.ts` says
+  which messages those are, and `ProviderRuntimeRecoveryService.ts` asks it in a few places. It
+  takes their messages out of `retryableMessageIds`, the ones that wait for their sender after a
+  restart: a merge that reads that set earlier would hold them back.
+- Our own databases in an update that is undone: the launcher (`serviceLauncher.ts`) saves, puts back
+  and drops each with T3 Code's functions for its own database, as an update of its own with the id
+  `ID.moorage.sqlite` (`apps/server/src/moorage/companionDatabases.ts`). Never copy one by other
+  means: another program can have it open, and its content then ends up in the restored file. The
+  folder `ID.moorage` says that all are saved. With it nothing is saved again, since a trial has
+  changed them; without it no trial has started, so all are saved anew. Releases before 29 December
+  2026 kept the copies in that folder, and an update that one of them began can end under a newer
+  launcher, so they are still read from there. The
+  launcher also refreshes the Linux build service's stable runtime copy
   (`apps/server/src/moorage/buildServiceRuntime.ts`) without interrupting active builds (the running
   service restarts itself once idle when its executable has been replaced).
   GitHub does not list releases in version order (on 15 December 2026 it listed `.9` above `.24`),
@@ -141,14 +184,23 @@ fork's file.
   `TURN_HOME`: an early one ended the agent that ran its tests.
 - Worker limits (`apps/server/src/moorage/agentWorkers.ts`, the `agentWorkers` setting): variables
   that agents inherit from the server. Calls to it are in `process/agentScope.ts`, the Codex
-  adapter and `terminal/Manager.ts`, which keeps them out of the owner's terminals.
+  adapter, `AntigravityDriver.ts` and `terminal/Manager.ts`, which keeps them out of the owner's
+  terminals.
 - Storage on the Builds page (`apps/server/src/moorage/storage/`,
   `packages/contracts/src/moorageStorage.ts`, `packages/client-runtime/src/state/moorageStorage.ts`,
-  a `StoragePart.tsx` per app). `packages/shared/src/agentFolder.ts` gives upstream's settings for
-  worktrees and clones their defaults from the one `agentFolder` setting; the "No project" folder
-  stays in the data folder, because it is a project whose threads know its path. Nothing is removed
-  or cleared in this release: `CanRemove` in `Storage.ts` is the only switch, and the apps follow what
-  the server says about each folder. What an earlier version began is still settled at the start. Whether a checkout
+  a `StoragePart.tsx` per app). Worktrees go by upstream's `worktreesDirectory` alone, so that new
+  parts of it need nothing of ours: `AgentFolder.choose` writes it together with our `agentFolder`,
+  unless a person set another place, and the first start after an older version writes it once. Clones
+  are different: `packages/shared/src/agentFolder.ts` gives them their default, because an empty
+  `addProjectBaseDirectory` also decides their `<host>/<owner>/<name>` folders. The "No project" folder
+  stays in the data folder, because it is a project whose threads know its path. Nothing can
+  be removed on the page in this release: `CanRemove` in `Storage.ts` is the only switch for it, and
+  the apps follow what the server says about each folder. The one thing that goes by itself is
+  temporary files of finished threads, on Linux only; that has its own switch, `ClearsTemporaryFiles`,
+  so turning either on or off says nothing about the other. A helper is settled by itself as soon as
+  its result is there, so `storageThreads.ts` asks every thread above it as well, and `mayGoOn` keeps
+  files without calling the thread open on the page. What an earlier version began is still
+  settled at the start. Whether a checkout
   may go is decided by the checks of upstream's `storageCleanup.ts`, which it hands out as `checks`:
   add none beside them, and keep the functions there when merging. `remove` repeats the whole look
   under the workspace lease and compares it with the `proof` of what the owner agreed to. Everything
@@ -193,10 +245,13 @@ fork's file.
   whose scope is still being made with the old one: `linuxAgentMemory.ts` follows those. Terminals and
   OpenCode's service outlive the server, so until the setting is known, and while its file can't be
   read, nothing that has a limit may get another: the defaults could end them. On Linux,
-  T3 Code throttles all agents with `MemoryHigh` and ends a whole agent with `OOMPolicy=stop`; ours are hard limits with
-  `OOMPolicy=continue`, so only the command ends. If a merge brings T3 Code's version back, every
-  test about an agent's end can still pass while one runaway command takes its agent along. With
-  `continue`, systemd no longer records that an agent died of memory: `agentMemoryKills.ts` works it
+  T3 Code has one limit for all agents together and throttles them with `MemoryHigh` before it. With
+  `OOMPolicy=continue` its agents outlive a command that runs out of memory, as ours do, but its
+  terminals and preview browsers still end whole (`stop`). Ours are hard limits, for each agent and
+  for all, and everything has `continue`, so only the command ends. If a merge brings T3 Code's
+  version back, every test about an agent's end can still pass while one runaway command slows down
+  all agents, or takes a terminal along. With `continue`, systemd no longer records that an agent
+  died of memory: `agentMemoryKills.ts` works it
   out from the kernel's counters, and needs every adapter to call `AgentScope.stop` once its process
   has exited. T3 Code puts every copy's agents under one `app-t3code-agents.slice`, and any copy
   can set limits on it. Ours are in `app-t3code-agents_<hash>.slice`, one per copy: systemd reads
@@ -209,17 +264,28 @@ fork's file.
   is a `system` notification marked `memoryKill`, which `NotificationMailbox.ts` and the
   `unread-steers` query in `ProjectionStore.ts` treat like a launch notice. The build stand-in knows these units by name and does not
   hold a queued build to them (`is_agent_cgroup` in `native/build-shim/src/main.rs`).
-- The same limits on Windows (`process/windowsJob.ts`, `agentMemory/windowsMemoryKills.ts`): a job for
-  all agents of the server and in it one for each agent, all ended by Windows with the server's
-  handles. An agent must join the shared job before it starts anything: Node then puts itself in a
+- Antigravity's threads can share one process on Linux and macOS (T3 Code's `SharedAcpProcess.ts`),
+  those whose variables are alike. That is off unless `T3CODE_ANTIGRAVITY_SHARED_PROCESS=1` is set
+  on the instance; the rest of this point is about it being on. Each thread's folder for temporary
+  files would make them all differ, so `splitSessionEnvironment` treats it as the thread's own and
+  hands it to the thread's commands; the process gets the shared folder. If a merge drops that, no
+  test of T3 Code fails, but every thread has a process of its own again.
+  `moorage/agentMemory/sharedAgentSessions.ts` tells the memory limits whom the process serves, so
+  that every thread hears why its turn ended.
+- The same limits on Windows (`windowsAgentScope.ts`, `windowsJobs.ts` and `windowsMemoryKills.ts` in
+  `moorage/agentMemory/`; `process/agentScope.ts` calls the first in one line). They take the place of
+  T3 Code's `process/windowsJob.ts`, which only passes ours on. When a merge conflicts there, keep
+  ours and see whether T3 Code's change is needed in `windowsJobs.ts`. There is a job for all agents of
+  the server and in it one for each agent, all ended by Windows with the server's handles. An agent
+  must join the shared job before it starts anything: Node then puts itself in a
   job of its own and can't join any more, or, as the first one, would take every other agent into a
   job that ends with it. So the thread that starts it does that (`windowsLaunches.ts`,
   `spawn.raw.cjs`), and `hold`, which can come late on a busy server, only confirms it. `wrap`
   returns a variable that names the agent's unit, and each provider adds it to the environment of
   that one start (`launchEnvironment`), never to one that others share: the wrong job would end the
   wrong agent. If a merge drops it for a provider, its agents can miss the shared limit, and the
-  server logs that they joined their jobs only after their start. Muse is such a provider: its SDK
-  starts the program itself, on the server's own thread.
+  server logs that they joined their jobs only after their start. Muse and GitHub Copilot are such
+  providers: their SDKs start the program themselves, on the server's own thread.
   Windows reports a refusal once in a process's life, so each refused process is remembered until it
   exits. Limits alone don't keep the computer going: what other programs leave free varies by more
   than a type check needs, and a limit that followed it would refuse memory to innocent agents. So
@@ -246,16 +312,16 @@ fork's file.
     `packages/contracts/src`.
   - Client: `rpc/client.ts` (the subscription's name) and `package.json` in `packages/client-runtime`.
   - `SECURITY.md` names the share link among the principals.
-  - Tests and budgets: `auth/RpcAuthorization.test.ts` (the scopes of the new calls) and
-    `provider/agentContextBudget.json`, which counts the comment and Snap tools. A merge that brings
-    other tools changes that number; measure it again then.
+  - Tests: `auth/RpcAuthorization.test.ts` (the scopes of the new calls).
   - `package.json` in `apps/server`: `pngjs`, which shrinks a Snap's picture for a model.
 - Drawn pages opened large, and page-size sketches. T3 Code's files changed:
-  `apps/web/src/components/chat/HtmlRenderDialog.tsx` and `HtmlRenderFrame.tsx` (sizes, Fit),
+  `apps/web/src/components/chat/HtmlRenderDialog.tsx` and `HtmlRenderFrame.tsx` (sizes, Fit; the
+  frame's scaling is in `ScaledHtmlRenderDocument.tsx`, in the place of T3 Code's document),
+  `apps/web/src/lib/assistantTextSelection.ts` (where Cite's comment box opens on a scaled page),
   `packages/shared/src/htmlRender.ts` and `htmlRender/bootstrap.js` (`pageWidth`, which the page also
   reports itself, since an artifact keeps only the file), `apps/server/src/htmlRender/HtmlRender.ts`
-  (measured at that one width) and `mcp/toolkits/html/tools.ts` (the option, counted in
-  `agentContextBudget.json`).
+  (measured at that one width) and `mcp/toolkits/html/tools.ts` (the option, taken out of T3 Code's
+  size budget by name in `moorage/agentTools.testkit.ts`).
 - Versions, comments and share links of artifacts. An agent's file made again in its thread under
   the same series (`artifacts.series`: its full path where known, else its name) is the next
   version, also when the earlier ones are in the bin. Versions go by when each file was made, not
@@ -264,7 +330,7 @@ fork's file.
   but undoing a Remove brings back only what it binned (by its `removedAt`), not older versions.
   A person's files never become versions, since pasted pictures share one name, and neither do files
   found after a crash, whose names are made up. Agents read and write comments through their own
-  tool group, `artifact_comments` and `artifact_comment` (also in `evals/mcp-tool-use/run.ts`), and
+  tool group, `artifact_comments` and `artifact_comment`, and
   only on what their own thread made. A comment, resolve or share changes no list: it is published
   with the artifact's numbers, and only pages showing it read it again.
   A share link is `<share id>.<signature>` signed with a server secret of its own, so nothing that
@@ -276,8 +342,8 @@ fork's file.
   can be reached without signing in (the tailnet, the network, a public address), and not through a
   relay that wants a sign-in.
 - Snaps for agents: `snap_list`, `snap_read`, `snap_take` and `snap_mark_fixed`
-  (`artifacts/SnapTools.ts`), registered with plain `toolkitRegistration` like the Work tools and
-  listed in `evals/mcp-tool-use/run.ts` (cases in `cases/snaps.ndjson`). Only agents in threads get
+  (`artifacts/SnapTools.ts`), registered with plain `toolkitRegistration` like the Work tools
+  (eval cases in `cases/snaps.ndjson`). Only agents in threads get
   them, and any thread reads every Snap, since one a person takes has no thread; one in the bin is
   not found. `snap_read` hands the model a copy no wider than `preview_snapshot`'s picture
   (`modelPicture.ts`): a PNG is shrunk, a JPEG or WebP goes only when it already fits, and the
@@ -311,13 +377,82 @@ fork's file.
   this exception to "one file per address".
 - Products and Projects, a part of their own. Ours alone: `apps/server/src/moorage/products/`,
   `packages/contracts/src/moorageProducts.ts`, `packages/client-runtime/src/moorageProducts.ts`,
-  `packages/client-runtime/src/state/moorageProducts.ts`, `apps/web/src/moorage/products/` and
-  `apps/mobile/src/moorage/`. Nothing else reads its tables, so it can move to a program of its own.
+  `packages/client-runtime/src/state/moorageProducts.ts`, `apps/web/src/moorage/products/`,
+  `apps/mobile/src/moorage/` and `apps/mobile-nitro/src/moorage/products.ts`, which only reads the
+  Projects to get their code. Nothing else reads its tables, so it can move to a program of its own.
   T3 Code's files hold a line or two each: `server.ts` (its layer, beside the artifacts' one and
   apart from it), `ws.ts`, `auth/RpcAuthorization.ts`, `environment/ServerEnvironment.ts` (the
   capabilities `moorageProducts` and `moorageExampleWork`), and in `packages/contracts/src` `rpc.ts`,
   `environment.ts`, `clientRpcPermissions.ts` and `index.ts`; `rpc/client.ts` and `package.json`
   in `packages/client-runtime`.
+- Agents and Projects' code. `products/agent/` holds `project_checkouts` and `project_get_code`,
+  registered in `mcp/McpHttpServer.ts` like the Work tools. A clone, the app's or an agent's, goes through
+  `products/CheckoutClone.ts`, which `ws.ts` calls for `projectCloneStart` and Retry, so both get the
+  same folder, branch and setup. Another computer is reached only through a peer link: the server
+  that keeps Products asks the linked environment's own `project_get_code` with the Project's
+  repository, branch and setup (`code`), since only it knows them, then keeps the default. A linked
+  environment clones the `code` it is sent even when it keeps Products of its own, and refuses
+  `code` from anyone but a peer link. Whether a folder is a Project's checkout is decided once,
+  `isMoorageCheckoutOf` in contracts, for the apps and the server alike; the code folder's setting
+  is read by `codeFolderSetting` there too, and the folders a clone goes in below it by
+  `codeFolderBelow`. T3 Code's Base folder is that same setting. Both phone apps use its row and form
+  for it, named Code folder and next to the switch for host folders. Its apps save only the folder, so
+  the server keeps the host folders that our default has (`keepHostFolders` in contracts). The switch
+  is T3 Code's `SettingSwitch` with our reading of the setting and `writeHostFolders`, since computers
+  on the default need another patch than the rest.
+- A folder of its own for each thread in a Project is T3 Code's own worktree, and what turns it on is
+  T3 Code's own Workspace setting (`defaultThreadEnvMode`), so every app, agent and schedule reads the
+  same thing and nothing of ours decides it. A folder that becomes a Project's code gets New worktree
+  saved on it, unless a workspace was chosen on it or for its whole computer: a clone in
+  `products/CheckoutClone.ts`, any other folder in `adoptCheckout` (client-runtime's
+  `moorageProjectStart.ts`), which every app's `watchFoundCheckouts` calls for the folders that were
+  there before the Project was; a choice in their `t3.json` stays. Turning
+  it off is choosing Current checkout there. Don't add a switch of ours beside it.
+- What a thread's worktree needs that T3 Code does not do. Ours alone:
+  `apps/server/src/moorage/threadFolders/`, `packages/contracts/src/moorageThreadFolders.ts`,
+  `packages/client-runtime/src/state/moorageThreadFolders.ts` and `apps/web/src/moorage/threadFolders/`.
+  What deleting the folder loses is read in one place, `threadFolderWork.ts`, with the clean-up's own
+  checks (`StorageCleanup.checks`), so the question never says less than the clean-up knows. Branches
+  and stashes stay in the Project's folder, but a submodule keeps a repository inside the worktree,
+  and that goes. The app reads it once more after the agent has stopped, right before it deletes. When
+  the fetch T3 Code asks for fails, `lastFetched` gives the launch the remote branch as it was last
+  seen; don't fetch there, as a helper's worktree starts from its parent's commit.
+- The branch a new thread starts from is the Project's, never the one its folder happens to be on: an
+  agent that works in the folder itself can leave it on any branch. The composer and
+  `defaultWorktreeStrategy` in `mcp/toolkits/project/handlers.ts` both take `origin/HEAD` first.
+- That folder's own branch (`threadFolders/mainFolder.ts`). The app compares it with the Project's
+  delivery branch and offers to put it back. Putting back only switches and moves forward: it asks
+  T3 Code's `assertCheckoutIdle`, refuses anything `threadFolderWork.ts` finds unsaved, and never lets
+  Git replace an ignored file (`--no-overwrite-ignore`), which is also why submodules stay as they are. Nothing puts a folder back by itself.
+  Nothing is said where threads work in the folder itself, for a worktree of another checkout, or for
+  a branch the computer has never seen: those would be false alarms (`moorageMainFolder.ts`).
+  The phone apps list such Projects per computer (`createMisplacedProjects`), not per Project, as they
+  have no Project settings.
+- A Project's folders take its name (`hasFolderName` and `renameCheckouts` in client-runtime's
+  `moorageProjectStart.ts`) unless a person gave them one.
+- Clones (`products/UnfinishedClones.ts`, used by `ProjectCloneTracker.ts`). Git clones into a hidden
+  folder beside the destination, which is then moved into place whole. So whatever is in a Project's
+  folder is somebody's, and no Retry, Remove or crashed Git may empty it: never call T3 Code's
+  `discardClone` for one. A download Git finished gets a mark, and from then on only Cancel, Remove or
+  its own success deletes it: on Windows a virus scanner can hold its files for longer than we wait,
+  and the next try then only moves it (`whole`). Unfinished clones are kept over a restart, without passwords or tokens, and
+  come back as failed, never by themselves, because a retry runs with the rights of whoever asks for
+  it. A thread's Try again also retries the clone it waits for (`CheckoutClone.resumeForThread`).
+- Getting a Project's code for a new thread is one piece of code for the web and both phone apps,
+  `packages/client-runtime/src/moorageProjectStart.ts`: which Projects have no code, what the clone is
+  started with, joining one that runs, the computer's default and why it was refused. The phones'
+  picker adds `state/moorageProjectStart.ts`. The draft must start in a new worktree
+  (`cloneBlocksSend`): the server keeps a first message during a clone for nothing else. T3 Code's files
+  hold a few lines each: `NewTaskRouteScreen.tsx`, `NewTaskDraftScreen.tsx` and
+  `new-task-flow-provider.tsx` in `apps/mobile`, and `NewChatProjectScreen.tsx`, `NewChatScreen.tsx`,
+  `newChatContext.ts` and `preferences.logic.ts` in `apps/mobile-nitro`. A folder being cloned reads as
+  no repository, which would turn the draft back to the current checkout, so both take it as one, and
+  read its branches again when the clone is done or gone (`createCodeArrivedAtom`).
+- Where a new thread starts under a Product or Project is decided in `products/firstStart.ts` alone
+  (`startInProject`, `startInFolder`, `startThreadIn`). T3 Code's sidebar, palette and shortcuts ask
+  it first and keep their own rules for All. The branch a Project names is made its clone's
+  `origin/HEAD`, which is what T3 Code, the phones and agents take as the default branch, with
+  `remote.origin.followRemoteHEAD` set to `never` so that T3 Code's refresh leaves it.
 - Where Products live. Every app shows the list of one server, its home: the app's primary server
   when that one keeps Products (also while it restarts), else the one it used before while that is
   still in the app, else, once no server is still connecting, the first that keeps them and is not
@@ -348,23 +483,40 @@ fork's file.
     agents have no tool for it. An approved text becomes a version in the agent's name. An agent with a
     terminal, or with the preview browser while a person is signed in there, can still act as that
     person; the rule keeps out what an agent was talked into, not an agent that has the person's keys.
-  - `buildRuntimeInstructions` carries the text to ACP, Cursor, OpenCode and Muse Code, which need no
+  - `buildRuntimeInstructions` carries the text to ACP, Cursor, Copilot, OpenCode and Muse Code, which need no
     lines of their own as long as they hand it their whole `runtimePolicy`. Codex gets entries of
     their own, each under its 4,000 bytes, which is where the limit people see comes from. Pi gets a
-    command before a turn. Other providers' own subagents than Claude's get none.
+    command before a turn. Muse Code puts T3 Code's text into every prompt, which its recorded
+    conversations check; ours goes in only when it changed or a compaction dropped it
+    (`makeInstructionsOnce`). Only Claude and OpenCode 2 tell their own subagents too.
   - Claude Code records the system prompt with a conversation's first request and sends that record
     until it compacts, so a new process with another prompt changes nothing. Claude therefore gets
-    the first text in its system prompt and each later one beside a message, tracked with the app
-    notes' digests. A `SessionStart` hook for `compact` hands over the newest text, as a compaction
-    builds the prompt from what the process started with. `SubagentStart` does it for its subagents.
+    the first text in its system prompt and each later one beside a message, each section tracked by
+    itself with the app notes' digests (`moorage/instructions/claudeInstructions.ts`). A
+    `SessionStart` hook for `compact` hands over what changed, as a compaction builds the prompt from
+    what the process started with. `SubagentStart` does it for its subagents.
   - A turn that is only a slash command goes without a text that changed since the last message, on
     Claude and the ACP agents alike; the next message brings it.
   - A server that keeps no Products answers from a copy (below); `instructions/instructionCopy.ts` is
     both ends of it.
   - `isT3RuntimeBlock` in `orchestrationInstructions.ts` must know every section that
-    `buildRuntimeInstructions` writes, or a replayed prompt shows it as the person's words.
+    `buildRuntimeInstructions` writes, or a replayed prompt shows it as the person's words. A new
+    section of ours only needs its name in `ServerSection` in `moorageInstructions.ts`.
   - `ProviderSessionManager.ts` leaves them out of the key of a loaded thread. No test fails without
     that line; each edit then costs Codex a needless `thread/resume`.
+- Our own rules for agents: Work Items, `/delegate`, visuals, `turn` and the skill tools
+  (`apps/server/src/moorage/rules/`). `moorage/agentSession.ts` puts them on every turn, as sections
+  of `productInstructions`, so they reach each provider the way described above and T3 Code's prompt
+  texts hold none of ours.
+  - An agent gets a rule only with the tools for it. Cursor and both of OpenCode find out by
+    themselves whether T3 Code's tools arrived, so they ask `instructionsWithTools`.
+  - A provider's own subagents get only the `turn` rule and the skills
+    (`subagentInstructions`): a rule such as "asking you to build it is their yes" is for the agent
+    a person talks to. Such a subagent calls tools as its thread, so the server can't tell them apart.
+  - `agentRules.test.ts` tries every provider with the fakes of its own tests and fails when a rule
+    is missing or comes twice, also when a new provider is not in it. `agentContext.json` beside it
+    holds the size of our texts and tools; T3 Code's `provider/agentContextBudget.json` stays as it
+    is, since its test leaves ours out with `withoutMoorage`.
 - Copies on linked computers (`apps/server/src/moorage/copies/`). The server that keeps Products works
   out what a thread in each repository gets and posts that finished table over its links
   (`CopySender.ts`); the other server only looks a repository up (`ReceivedCopies.ts`) and never
@@ -397,39 +549,58 @@ fork's file.
   the agent's thread as filed there), update (its parent too), note, record a landing, link a pull
   request, accept or reject, mark Done, and add an item to the thread. Agents file no Tasks. The
   work kinds decide what may sit under what, for agents and people alike, and a move drops what the
-  item covered of its old parent's requirements. An accept needs no words. `put` and `remove` stay
-  with the person: no tool does them, and `WorkStore` refuses them from an agent. Each change keeps the agent and its thread
+  item covered of its old parent's requirements. An accept needs no words, but for a helper (below).
+  `put` and `remove` stay with the person: no tool does them, and `WorkStore` refuses them from an
+  agent. Each change keeps the agent and its thread
   (`MoorageWorkActor.thread`); the name the history shows carries the thread's title, and an
-  agent's update leaves a note that says what it changed. The tools and a short rules text
-  (`packages/provider-core/src/server/moorageWorkInstructions.ts`) reach only a thread whose
-  session holds the MCP capability `work`, which a server gives where its Work storage opened.
-  T3 Code's files hold a line or a few each:
-  - `mcp/McpHttpServer.ts`: the tools in `layerTools`, registered with `toolkitRegistration`, so
-    they need no work-log copy in `T3_MCP_TOOLS` and show as plain tool calls.
-  - `mcp/McpInvocationContext.ts` (the capability) and `orchestration-v2/ProviderSessionManager.ts`
-    (it is given, and a live credential without it is replaced).
-  - The rules go wherever T3 Code puts its own instructions for each provider: Claude's system
-    prompt append (`ClaudeAdapter.ts`), an additional-context entry of its own for Codex
-    (`CodexAdapter.ts`, `provider/CodexDeveloperInstructions.ts`), the ACP and OpenCode
-    instructions (`orchestrationInstructions.ts` in `packages/provider-core`, with one line each in
-    the adapters of `provider-acp`, which also carries Antigravity, Kiro and fx, `provider-cursor`,
-    which keeps a sent flag for them as it does for the browser guide, and both of
-    `provider-opencode`), Pi's system prompt through T3's Pi extension (the `T3_MCP_WORK_TOOLS`
-    flag in `provider-pi`'s `mcpInjection.ts` and `mcpExtensionSource.ts`, with Pi's own copy that
-    says to find the tools with `tool_search`), and each Muse Code turn's input beside the browser
-    guide (`provider-muse`'s `adapter.ts`). `package.json` in `provider-core` exports the file. No
-    type or test fails if a merge drops the capability lines in `ProviderSessionManager.ts` or the
-    one-line uses in the ACP and OpenCode adapters; check them after a merge.
-  - After each T3 Code merge, search for every `has("preview")` and every use of
-    `T3_CODE_BROWSER_TOOL_INSTRUCTIONS`: each place that gives the browser guide needs its matching
-    Work line, or a new T3 Code prompt path silently goes without the rules.
-  - `provider/agentContextBudget.json` counts the tools. When it conflicts in a merge, take
-    upstream's and set the value its test measures. `ClaudeAdapter.test.ts`,
-    `CodexDeveloperInstructions.test.ts`, `orchestrationInstructions.test.ts`, Pi's
-    `mcpInjection.test.ts` (the flag) and `mcpExtensionSource.test.ts` (the prompt), Cursor's and
-    Muse Code's `adapter.test.ts` check the rules arrive only with the capability.
-  - `evals/mcp-tool-use/run.ts` lists the tools and sends the rules for a case whose world sets
-    `workAccess`; the cases are in `cases/work.ndjson`.
+  agent's update leaves a note that says what it changed. The tools and their rules reach only a
+  thread whose session holds the MCP capability `work`, which a server gives where its Work storage
+  opened (`moorage/agentSession.ts`). T3 Code's files hold a line or a few each:
+  `mcp/McpHttpServer.ts` (the tools in `layerTools`, registered with `toolkitRegistration`, so they
+  need no work-log copy in `T3_MCP_TOOLS` and show as plain tool calls) and
+  `mcp/McpInvocationContext.ts` (the capability).
+  - A helper takes its task from the agent that started it, so nothing in the task is a person's yes.
+    It accepts, rejects, marks Done or sends back only with a whole sentence that a person typed in a
+    thread above it, and that each agent on the way wrote to the next (`work/agent/passedWords.ts`).
+    The decision keeps the words, and a note says who passed them on. A person who writes to the
+    helper is a person there. The check is for an honest agent that makes a mistake, not for one that
+    cheats, and a full ban would be wrong: helpers finish long clean-ups that people ask for. Whether
+    the words mean that item only the agent can judge, but for up to three words, such as "yes, do
+    it": those count only in the newest message the person typed in that thread.
+  - `moorage/startedByAgent.ts` says what a helper is: a delegated thread, and one that an agent
+    opened or forked, until a person types in it. T3 Code's `hiddenFromSubagents` knows only the
+    first. A fork has the conversation of its source, so nobody needs to pass on what is in there.
+  - Words count from a stored message, not from one that was cancelled in the queue or taken back, nor
+    from an answer to a question card, which holds the agent's own text. An agent can edit a message
+    that waits, so a changed one also needs what `PersonWords` heard. One that an agent edits and then
+    promotes looks new again; that is left open.
+  - A helper started from a linked computer has its starter's thread there, so only what a person
+    types in its own thread counts. Messages that came along with a thread moved from another computer
+    count as typed there, as nothing marks who wrote them.
+  - `evals/mcp-tool-use/run.ts` lists every tool of ours (`MOORAGE_TOOLS`) and sends the rules as a
+    session gets them; the Work tools only for a case whose world sets `workAccess`. The cases are in
+    `cases/work.ndjson`.
+- MCP servers of Products and Projects (`apps/server/src/moorage/mcpServers/`). A linked computer learns
+  them from a copy (`GivenServers.ts`) and applies them itself, the same way the server that keeps
+  Products does.
+  - They become servers of the matching T3 Code projects, in `projectSettingsOverrides` of T3 Code's own
+    settings, so T3 Code starts them, keeps their keys and signs in to them. That needs no line in the
+    files that start sessions. An overlay at the place where a session's servers are read would need one
+    in each reader, and Settings > Tools would not show them.
+  - `settle.ts` decides for one server in one project. What a person has, changed or removed there stays
+    as they left it: `placed_mcp_servers` in `moorage.sqlite` holds a digest of what the settings held
+    after the last write, and anything else is theirs.
+  - A clone's project is there before its code, when its folder names no repository yet. So a clone
+    gives it its servers when Git is done (`cloneHooks` in `products/CheckoutClone.ts`), before the
+    thread that waits for it starts.
+  - Products never hold a key, only its name (`withoutKeys` runs on every save). Each computer keeps its
+    own in the secret store, and a server reaches no project before its keys are there. The app hands
+    a key to every computer it is connected to; no server passes one on. When a link ends its projects
+    lose the servers and the keys stay, so linking again asks for nothing.
+  - T3 Code ends a sign-in when a person removes a server in its settings. A round that removes one or
+    changes its address does that itself (`endSignIns`).
+  - Saving one asks for the right to change settings, unlike the other Product calls, as a server is a
+    program that starts on every computer that gets it. No tool of an agent reaches any of it.
 - Managed skills (`apps/server/src/moorage/skills/`, `apps/web/src/moorage/skills/`,
   `packages/client-runtime/src/moorageSkills.ts`, the rules for a skill's files in
   `packages/shared/src/moorageSkillBundle.ts`, which the server and the editor both use).
@@ -437,6 +608,11 @@ fork's file.
     sent. `ThreadSkills` finds a thread's Projects the way the instructions do, so both always belong to
     the same Projects, and remembers what each turn was given in `moorage.sqlite`, which every server
     has. Clients ask the thread's own server (`moorage.skills.forThread`) and never match repositories.
+    Only "Save as a skill" does, since a thread list can't ask that for every row's menu.
+  - "For one project first" is one fact on the skill (`trial`), not a fixed version in every other
+    place: those could not be told from the ones a person set, and ending it would remove them too.
+    A server that leaves `trial` out of a skill does not know it and would publish for everybody, so
+    clients offer it only where the field is there.
   - Claude gets the skills as a plugin and no list, since it keeps the prompt a conversation started
     with. It announces new skills by itself, but neither ended nor changed ones, so a note goes beside
     the next message. Other agents get a list with version numbers each turn, as one more entry in
@@ -451,11 +627,34 @@ fork's file.
   - Skills and Work Items know their owner by its short name (slug). A removed Project's goes only to
     its own repository again, and a Product added again under its old name has its own back.
   - The evals for the tools (`evals/mcp-tool-use/cases/skills.ndjson`) have only had dry runs.
+  - What to do when a skill is wrong or misses a rule stands under the skill itself, on disk and in
+    `skill_read` (`skillNote`). In the instructions agents passed over it: in a trial with two small
+    models none of eight runs suggested a skill change, and with the note seven did.
+  - `skill_decide` publishes for a person only where they typed the quoted sentence in that thread after
+    the suggestion. `PersonWords` notes it as it arrives from an app and nothing else can: in the stored
+    messages an agent can edit one that waits, promoting gives an old one a new time, and an answer
+    holds the agent's own question. Whether they meant
+    the suggestion only the agent can judge, and one that follows a stranger's text may judge wrongly on
+    purpose. So what can run, download or install something still needs a click, and the history keeps
+    the whole message, not the part the agent quoted. An agent whose shell is not limited could
+    still sign in to the server as the person, here as with every approval.
+  - A file that is not text goes to clients and into the copy's list as its digest and size (`binary`),
+    and its content only when somebody asks for it. The server decides from the bytes what is text: a
+    text passed off as a picture would reach agents without a person having seen it.
+  - Hiding an agent's own skill (`replacesOwn`) is one fact on the managed one, and each adapter hides
+    the names of the set its session has (`hiddenSkillNames`). In T3 Code's `disabledSkills` it would
+    also hold in folders that get no managed skill, and leave agents there with neither. As a part of
+    `tools` it would block Claude threads whose background work still runs. Codex then drops our link in
+    a worktree too, as it has the same name, and gets the skill from the list and `skill_read`. Claude
+    knows its own skills by their folder, so one whose folder has another name than its SKILL.md stays.
+  - `LocalSkills` reads only folders it finds itself: a path from an app must be one of them. It follows
+    links to a skill's folder, as people link one into each agent's, and none inside it.
   - A linked computer reads its skills from a copy (`skillCopy.ts`, its text in `skillCopyFormat.ts`):
     each skill is in it once and repositories point to it, and one blob holds one version's files. It
     takes a copy only whole and with exactly the files the home published. It does not check the rules
     for a skill again: with other rules than the home's, one refused skill would hold back every later
-    change, also switching a skill off.
+    change, also switching a skill off. One from before skills held pictures refuses every copy with a
+    picture or more than 2.5 MB of text in one skill, and goes on with what it has until it is updated.
 - A thread's Work Items show in T3 Code's Linked items, drawn by
   `apps/web/src/moorage/panel/ThreadWorkItems.tsx`. T3 Code's files hold a line or two each:
   `ChatView.tsx` (Linked items is offered when the thread holds an item), `CommandPalette.tsx`
@@ -472,6 +671,49 @@ fork's file.
   `TimelineUserMessageRow.tsx`, `ProposedPlanCard.tsx` and `ComposerPendingUserInputPanel.tsx` (the
   messages, plans and questions where chips may show; file previews and pull requests show none).
   `components/ui/shared-tooltip.tsx` can also open for a held touch.
+- `/delegate` writes `5 × model:<account>/<model> effort:high` into the message: T3 Code's own model
+  mention with the count before it and the effort after it, so a client that doesn't know the command
+  still shows the model's chip. `packages/client-runtime/src/moorageDelegation.ts` reads and writes
+  it, and `moorageDelegationRuns.ts` beside it matches it with the subagents that ran;
+  `moorageDelegationText.ts` words it, all for every client. `apps/web/src/moorage/delegate/` draws
+  the list, chip, card and line; the phone apps draw all but the card, in
+  `apps/mobile/src/moorage/delegate/` and `apps/mobile-nitro/src/moorage/`. The first
+  has been seen on an iPhone simulator; Android and the second have not been tried.
+  - "Any account" is an account id the server makes up (`any-claudeAgent`), so an agent only copies
+    it. `packages/shared/src/moorageAnyAccount.ts` holds the rule, and
+    `apps/server/src/moorage/delegation/askedTarget.ts` applies it for `delegate_task` and
+    `create_threads`. It also puts `effort` under the name the model's provider uses. A linked
+    computer does not know these ids.
+  - Agents learn it from `moorage/rules/agentRules.ts`. It has been tried with real agents, but has
+    no evals.
+  - T3 Code's files hold a few lines each: `composerEditor/mentions.ts` and
+    `composerEditor/triggerContinuation.ts` in `client-runtime` (every app's menu stays open past the
+    command's spaces), `OrchestratorMcpService.ts` in the server, and in `apps/web/src`:
+    `composer-logic.ts` (the same for a menu that opens), `components/contextChipParts.tsx`,
+    `ComposerPromptEditorTiptap.tsx`, and in `components/chat` `ChatComposer.tsx`,
+    `ComposerCommandMenu.tsx`, `ModelMentionChip.tsx`, `QueuedRunsControl.tsx`,
+    `SkillInlineText.tsx`, `TimelineUserMessageRow.tsx`, `composerSlashCommandSearch.ts`,
+    `composerSubmission.ts` and `useComposerMenuItems.ts`.
+- The new phone app's message box, model picker and `/` menu keep our parts in
+  `apps/mobile-nitro/src/moorage/`, with single lines in T3 Code's `Composer.tsx`, `ModelPicker.tsx`
+  and `ComposerCommandMenu.tsx`: `modelChipUsage.tsx` (the bar in the model button),
+  `modelPickerUsage.tsx` (what's left on each account), `composerMenu.tsx` (our commands, a list to
+  add to, and the ones a person turned off) and `threadSkills.ts`, which puts the managed skills among
+  the agent's own where the composer reads them, so its chips and menus need no lines for them.
+- Linked computers a phone has not added yet: `packages/client-runtime/src/state/moorageLinkedMachines.ts`
+  finds them for both phone apps; each app's `state/peerLinks.ts` gives it that app's atoms. T3 Code's
+  Linked environments page of a computer has our Add to this device and Browse threads under each link
+  (`LinkedEnvironmentsList.tsx`, `LinkedEnvironmentsScreen.tsx`).
+- Server updates on the phones. T3 Code's apps look for newer releases themselves, for the environment
+  page and for Update all servers. They also connect to T3 Code's servers, whose versions look like ours
+  with higher numbers, so `packages/client-runtime/src/moorageReleases.ts` tells from what a server can do
+  whose releases it takes. Anything new that looks up a release for a server has to ask it. Once our
+  server has downloaded an update, its own section (`moorage/ServerUpdateSection.tsx`) takes the place of
+  T3 Code's offer there: it waits for running work instead of interrupting it.
+- The `$` and `/` menus: `packages/client-runtime/src/moorageProviderSkills.ts` adds managed skills
+  and takes out hidden commands. `client-runtime`'s `package.json` hands it out as `providerSkills`: it
+  passes on all of T3 Code's `providerSkills.ts` and puts ours in place of those with the same name, so
+  every app gets it without a line of its own. Inside `client-runtime` import it by its own name.
 - On the phone the same names are pills through `apps/mobile/src/moorage/workMentions.ts`. T3 Code's
   files that hold them, in `apps/mobile/src`: `lib/enrichedLinkPresentation.ts`, the
   `native/EnrichedMarkdownText.tsx` family (the pill and what holding it shows),
@@ -479,7 +721,23 @@ fork's file.
   `lib/appState.ts` (whether a screen reader is on, which can't see the color of a status).
 - Made-up Work, Milestones and Goals (`packages/client-runtime/src/moorageSample*.ts`) exist only
   on a dev version: `scripts/moorage-next/example-work.ts` puts them on its server through
-  `moorage.work.put`. Every other server shows the empty states.
+  `moorage.work.put`. Every other server shows the empty states. Apps take the types and helpers from
+  `moorageWorkShapes.ts`, never from these files. The one exception is `products/copyPlan.ts` in the
+  web app, which hands the Products of an old browser to the server and leaves the made-up ones out;
+  `oldBrowserProducts.ts` loads it only where there are such Products.
+- Buttons that can't do their work yet (Start, Run, New Goal and a Goal's own) show only on a dev
+  version: `IS_DEV_VERSION` in `apps/web/src/moorage/devVersion.ts` guards everything that calls
+  `panel/pretend.ts`. The phone apps have none.
+- The sidebar's card and row for linked machines this device lacks (`SidebarLinkedEnvironments.tsx`)
+  ask `peerLinks.list` with `storedOnly`, so showing the window contacts no machine. T3 Code's files
+  hold a line each: `rpc.ts` in contracts (the option), `ws.ts` in the server (which answers it from
+  `apps/server/src/moorage/storedPeerLinks.ts`) and `state/peerLinks.ts` in client-runtime.
+- New panels of ours that load late go through `latePanel` (`apps/web/src/moorage/shared/latePanel.tsx`),
+  never T3 Code's `lazyPanel` directly: a file that can't be loaded then only takes the panel's place.
+  The Goal page and the parts of an artifact's page are older and still use `lazy`, without that.
+- The sidebar's footer keeps T3 Code's buttons on every page, where T3 Code shows only Back
+  (`isOnUtilityPage` in `SidebarChrome.tsx`). Builds and Threads are in
+  `apps/web/src/moorage/sidebar/FooterItems.tsx`.
 - `knip.jsonc`: the script that fills the dev version.
 - `apps/server/scripts/dev-replay-agent.ts`: our example conversations, turns that stay at work or
   fail, and real calls of T3 Code's own tools.
@@ -487,6 +745,9 @@ fork's file.
   Moorage Next's own code: the default in `packages/contracts/src/settings.ts`, the order in
   `apps/server/src/mcp/McpHttpServer.test.ts` and `SettingInheritance.test.ts`, and
   `docs/user/telemetry.md`. On a conflict keep our default.
+- `apps/web/src/components/DiffPanel.browser.test.tsx`: the test that reopens a sheet waits until the
+  viewer has heard of the last scroll, since it failed on GitHub's busy machines. Take T3 Code's
+  version once it waits for that too.
 - `README.md`, `MOORAGE.md`, `FEATURES.md`, the second copyright line in `LICENSE`, `.local/` in `.gitignore`, and
   `scripts/moorage-next/`.
 
@@ -532,13 +793,19 @@ The repository is public, so GitHub's standard Linux, Windows and Mac machines c
 Code's workflows need paid runners and their secrets, so each one is disabled on this repository.
 Only ours run, all named `moorage-*.yml`:
 
-- `moorage-checks.yml`: the checks for a pull request's changed files.
+- `moorage-checks.yml`: the checks for a pull request's changed files, T3 Code's limit on how many
+  files the web app loads at its start, and that none of them holds the made-up Work
+  (`scripts/moorage-next/check-start-files.ts`). When the limit fails, an `import()` of ours is most likely within
+  reach of `ChatMarkdown.tsx`, which T3 Code's EPUB preview also loads: move it to a file that only the
+  main app reaches, as `moorage/panel/openWorkItem.ts` does. Never raise the limit for it.
 - `moorage-nightly-tests.yml`: the full test suites, for every change that lands on `main`, every
   night, by hand, or on a pull request given the label `full tests`. Give every merge from upstream
   that label.
 - `moorage-release.yml`: publishes `main` once those tests pass (Releases, below).
-- `moorage-iphone-pictures.yml`: pictures of the phone app on an iPhone and an iPad simulator. It
-  runs only by hand, from the Actions page or by giving a pull request the label `iphone pictures`.
+- `moorage-iphone-pictures.yml`: pictures of the phone app on an iPhone and an iPad simulator, showing
+  Work, a waiting server update and `/delegate`. `scripts/moorage-next/iphone-server.ts` gives it the example data
+  and an update that is never installed. It runs only by hand, from the Actions page or by giving a
+  pull request the label `iphone pictures`.
 
 A workflow that arrives with an upstream merge starts out enabled. After each merge, list them with
 `gh workflow list` and turn off any that is not ours with `gh workflow disable <name>`.

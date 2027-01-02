@@ -57,16 +57,16 @@ function LinkedEnvironments({ viaEnvironmentId, via }: ViaProps) {
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const links = useEnvironmentQuery(
-    peerLinkEnvironment.list({ environmentId: viaEnvironmentId, input: {} }),
+    peerLinkEnvironment.list({ environmentId: viaEnvironmentId, input: { storedOnly: true } }),
   );
-  // Listing probes every linked machine, so it is read on show, never on a timer. The key is the
-  // Settings list's: both read the same query.
+  // Only from the stored links: the Settings list contacts every linked machine, which here would
+  // happen each time the window is shown. Add and Browse contact one.
   useLiveRefresh(
     () => {
       if (!links.isPending) links.refresh();
     },
     {
-      key: `linked-environments:${viaEnvironmentId}`,
+      key: `linked-environments-stored:${viaEnvironmentId}`,
       intervalMs: null,
       refreshOnShow: true,
     },

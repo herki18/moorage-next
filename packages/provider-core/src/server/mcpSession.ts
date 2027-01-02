@@ -1,4 +1,4 @@
-import type { ResolvedMcpServer } from "@t3tools/contracts/agentTools";
+import type { ResolvedMcpServer, ThreadToolOverrides } from "@t3tools/contracts/agentTools";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -33,7 +33,10 @@ export interface McpProviderSessionMoorageSkills {
     readonly name: string;
     readonly description: string;
     readonly mode: "listed" | "on_request";
+    readonly scope: "project" | "product" | "shared";
     readonly rev: number;
+    /** The agent does not see one of its own with this name. */
+    readonly replacesOwn?: true;
   }>;
   /** For Claude and Pi, a Claude plugin with skills at `skills/<name>`. Another set is another folder. */
   readonly pluginDir?: string | undefined;
@@ -64,6 +67,21 @@ export interface McpProviderSessionTools {
   readonly fingerprint: string;
 }
 
+/**
+ * The names of skills the agent does not see: those the user switched off, and its own ones that a
+ * managed skill takes the place of. These go with the set in use, which a process that holds work keeps.
+ */
+export const hiddenSkillNames = (
+  session: Pick<McpProviderSessionConfig, "tools" | "moorageSkills"> | undefined,
+): ReadonlyArray<string> => {
+  const off = session?.tools?.disabledSkills ?? [];
+  const replaced =
+    session?.moorageSkills?.skills.flatMap(({ name, replacesOwn }) =>
+      replacesOwn ? [name] : [],
+    ) ?? [];
+  return replaced.length === 0 ? off : [...new Set([...off, ...replaced])].toSorted();
+};
+
 export const EMPTY_MCP_PROVIDER_SESSION_TOOLS: McpProviderSessionTools = {
   servers: [],
   disabledSkills: [],
@@ -89,7 +107,7 @@ export interface McpProviderSessionConfig {
   readonly browserToolsAvailable: boolean;
   readonly capabilities?: ReadonlySet<string>;
   readonly agentDeviceEnvironment?: Readonly<Record<string, string>>;
-  /** True while a delegated task this thread started will wake it with its result. */
+  /** True while a delegated task, or a pull request watch the current goal asked for, will wake this thread. */
   readonly hasPendingWake?: Effect.Effect<boolean>;
   /** Recheck gateway routes before deciding whether a live process can serve this turn. */
   readonly refreshGatewayTools?: (
@@ -105,7 +123,11 @@ export interface McpProviderSessionConfig {
   /** Not part of `tools`: a changed set must not count as a changed tool. */
   readonly moorageSkills?: McpProviderSessionMoorageSkills | undefined;
   readonly mcpProject?:
-    | { readonly id: ProjectId; readonly servers: ReadonlySet<string> }
+    | {
+        readonly id: ProjectId;
+        readonly servers: ReadonlySet<string>;
+        readonly toolOverrides?: ThreadToolOverrides | undefined;
+      }
     | undefined;
   /**
    * MCP gateway: whether T3 must sign this routed server in again before it can serve it.

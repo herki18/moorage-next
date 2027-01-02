@@ -2,6 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import {
   ArchiveIcon,
+  BookOpenIcon,
   CheckIcon,
   CircleCheckIcon,
   ClockIcon,
@@ -39,6 +40,7 @@ const ICONS: Record<string, LucideIcon> = {
   "list-tree": ListTreeIcon,
   ungroup: UngroupIcon,
   archive: ArchiveIcon,
+  "book-open": BookOpenIcon,
   "circle-check": CircleCheckIcon,
   clock: ClockIcon,
   copy: CopyIcon,
@@ -105,7 +107,10 @@ export function useCommandPaletteThreadActions(input: {
         groups: [{ value: shared.value, label: item.label, items: children }],
       };
     }
-    const shortcutCommand = THREAD_ACTION_SHORTCUTS[item.id];
+    const shortcutCommand =
+      item.id === "mark-unread" && !menu.canToggleUnread
+        ? undefined
+        : THREAD_ACTION_SHORTCUTS[item.id];
     return {
       ...shared,
       kind: "action",

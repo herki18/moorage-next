@@ -19,7 +19,12 @@ export async function runCliCommand() {
   extendConnectionAttemptTimeout();
   if (command === "__remove-worktree-contents") {
     const { removeWorktreeContents } = await import("./vcs/worktreeContentsWorker.ts");
-    removeWorktreeContents(process.argv[3]!);
+    removeWorktreeContents(process.argv[3]!, process.argv[4]!, Number(process.argv[5]));
+  } else if (command === "__remove-rebuildable-folders") {
+    const { removeRebuildableFolders } = await import("./vcs/worktreeContentsWorker.ts");
+    const { text } = await import("node:stream/consumers");
+    // A worktree can hold more folders than fit in a Windows command line.
+    removeRebuildableFolders(JSON.parse(await text(process.stdin)) as string[]);
   } else if (command === "__measure-folder") {
     const { runMeasureWorker } = await import("./moorage/storage/measureWorker.ts");
     runMeasureWorker(process.argv[3]!);

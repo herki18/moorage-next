@@ -28,6 +28,10 @@ export class SkillSource extends Context.Service<
       ReadonlyArray<MoorageSkillFile>,
       MoorageSkillUnavailableError | MoorageSkillNotFoundError
     >;
+    /** The content of one of those files that is not text. */
+    readonly fileContent: (
+      digest: string,
+    ) => Effect.Effect<Uint8Array, MoorageSkillUnavailableError>;
     /** Set on a linked computer, which has no skills to give while `copy` is null. */
     readonly linked?: true;
     /** Null at home; where the copy came from on a linked computer. */
@@ -57,6 +61,16 @@ const makeHome = Effect.gen(function* () {
         Effect.catchTags({
           MoorageSkillScopeViolationError: () =>
             Effect.fail(new MoorageSkillNotFoundError({ skillName: name })),
+        }),
+      ),
+    ),
+    fileContent: Effect.fn("SkillSource.fileContent")((digest) =>
+      skills.fileContent(digest).pipe(
+        Effect.catchTags({
+          MoorageSkillInvalidBundleError: (cause) =>
+            Effect.logWarning("A file of a skill is not in the storage.", { digest, cause }).pipe(
+              Effect.andThen(Effect.fail(new MoorageSkillUnavailableError({ operation: "query" }))),
+            ),
         }),
       ),
     ),

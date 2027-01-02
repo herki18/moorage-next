@@ -37,6 +37,7 @@ import { installAppIntents } from "./features/intents/intentsRuntime.ts";
 import { GlobalVoiceInputControl } from "./features/voice/GlobalVoiceInputControl.tsx";
 import { UsageAccountScreen } from "./features/usage/UsageAccountScreen.tsx";
 import { UsageScreen } from "./features/usage/UsageScreen.tsx";
+import { WrappedScreen } from "./features/wrapped/WrappedScreen.tsx";
 import { WidgetSyncCoordinator } from "./widgets/WidgetSyncCoordinator.tsx";
 import { useMessages } from "./i18n/messages.ts";
 import { createSheetSplitNavigator } from "./navigation/createSheetSplitNavigator.tsx";
@@ -58,6 +59,7 @@ import {
 import { SplitEmptyDetail } from "./navigation/SplitEmptyDetail.tsx";
 import { subscribeTabSplitLayout } from "./navigation/splitView.ts";
 import type { BuildsRoutes, RootRoutes, TabRoutes, TabStackRoutes, UsageRoutes } from "./routes.ts";
+import { watchFoundCheckouts } from "./moorage/products.ts";
 import { buildsTabStatusAtom } from "./state/builds.ts";
 import { beginNewChat, restoreUnsentNewChats } from "./state/newChat.ts";
 import { preferencesAtom, preferencesLoadedAtom } from "./state/preferences.ts";
@@ -158,6 +160,11 @@ function UsageTab() {
         component={UsageAccountScreen}
         options={{ title: m(msg({ context: "screen title" })`Account`) }}
       />
+      <UsageStack.Screen
+        name="Wrapped"
+        component={WrappedScreen}
+        options={{ title: m(msg("Wrapped 2026")) }}
+      />
     </UsageStack.Navigator>
   );
 }
@@ -199,10 +206,12 @@ export function App() {
     const stopSplitSync = subscribeTabSplitLayout(syncComposeTabVisibility);
     const stopAgentRowLayout = installAgentThreadRowLayout();
     const stopMovedThreadDrafts = installMovedThreadDrafts();
+    const stopFoundCheckouts = watchFoundCheckouts();
     const stopIdleThreadPages = installIdleThreadPages();
     const stopStoreUpdateChecks = installStoreUpdateChecks();
     return () => {
       stopMovedThreadDrafts();
+      stopFoundCheckouts();
       stopIdleThreadPages();
       stopStoreUpdateChecks();
       stopDraftFlush();

@@ -59,7 +59,7 @@ export function MilestonesMain({
         <PageEmptyState
           icon={<FlagIcon />}
           title="No Milestones yet"
-          description="A Milestone is a set of items that together reach one result. It shows how far they are and what waits for you, and one Run builds them all."
+          description="A Milestone is a set of items that together reach one result. It shows how far they are and what waits for you."
         />
       </div>
     );

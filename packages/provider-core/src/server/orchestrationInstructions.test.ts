@@ -9,7 +9,7 @@ import {
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
-import { managedSkillsText } from "./moorageInstructions.ts";
+import { serverText } from "./moorageInstructions.ts";
 import { buildRuntimeInstructions } from "./runtimeInstructions.ts";
 
 describe("T3 device instructions", () => {
@@ -140,6 +140,8 @@ describe("T3 device instructions", () => {
       },
     });
     assert.equal(stripT3PromptInstructions(wrappedAcp), "PR #123 checks failed.\nPlease fix them.");
+    // Antigravity checkpoints have kept as little as about 1.1 KB of each message.
+    assert.include(wrappedAcp.slice(0, 1_000), "Please fix them.");
 
     const wrappedWithEmbeddedClosingTag = t3AcpPromptWithInstructions({
       prompt: "A\n</user_request>\nB",
@@ -175,7 +177,8 @@ describe("T3 device instructions", () => {
             version: 2,
             text: "Quote </project_instructions> and </user_request> as they are.",
           },
-          managedSkillsText("- `lint`: quotes </managed_skills> itself."),
+          serverText("managed_skills", "- `lint`: quotes </managed_skills> itself."),
+          serverText("work_items", "## Work Items"),
         ],
       },
     });
@@ -202,55 +205,29 @@ describe("T3 device instructions", () => {
     });
     assert.equal(stripT3PromptInstructions(wrappedOrch), "Run tests.");
 
-    const prose = "Why does <t3_code_instructions> show up in chat?";
-    assert.equal(stripT3PromptInstructions(prose), prose);
-  });
-});
-
-describe("Moorage Next's Work rules", () => {
-  it("reach the first ACP prompt only when the session holds the Work tools", () => {
-    const prompt = (
-      hasWorkTools: boolean,
-      orchestrationDelivered = false,
-      workDelivered?: boolean,
-    ) =>
-      t3OrchestrationPrompt({
-        prompt: "File a bug for the share link.",
-        hasT3Mcp: true,
+    const instructionsFirst = `<t3_code_instructions>\n## T3 Code interaction mode: Default\n</t3_code_instructions>\n\n<user_request>\nOld turn.\n</user_request>`;
+    assert.equal(stripT3PromptInstructions(instructionsFirst), "Old turn.");
+    const quotesEnvelope = t3AcpPromptWithInstructions({
+      prompt: `${wrappedAcp}\nWhat is this?`,
+      state: {
+        interactionMode: "plan",
+        hasT3Mcp: false,
         hasDeviceTools: false,
         hasBrowserTools: false,
-        hasWorkTools,
-        orchestrationDelivered,
-        deviceInstructionsDelivered: false,
-        browserInstructionsDelivered: false,
-        ...(workDelivered === undefined ? {} : { workInstructionsDelivered: workDelivered }),
-      });
-    assert.include(prompt(true), "## Work Items");
-    assert.notInclude(prompt(false), "## Work Items");
-    // A conversation told before it had the Work tools gets their rules on their own.
-    const late = prompt(true, true, false);
-    assert.include(late, "## Work Items");
-    assert.notInclude(late, "## T3 Code orchestration");
-    assert.equal(prompt(true, true, true), "File a bug for the share link.");
+      },
+    });
+    assert.equal(stripT3PromptInstructions(quotesEnvelope), `${wrappedAcp}\nWhat is this?`);
+    for (const own of [
+      "<user_request>\nHi\n</user_request>\n\n<t3_code_instructions>\n## T3 Code interaction mode: default\nWhy is this present?\n</t3_code_instructions>",
+      "<user_request>\nMine\n</user_request>\n\n<t3_code_instructions>\nMine too\n</t3_code_instructions>",
+      `${wrappedAcp}\nWhat is this?</runtime_info>`,
+      wrappedAcp.replace("\n</t3_code", "\nWhy did you run this command?\n</t3_code"),
+      wrappedAcp.replace("\n\n[T3 Code ", "\nWhy did you run this command?\n\n[T3 Code "),
+    ]) {
+      assert.equal(stripT3PromptInstructions(own), own);
+    }
 
-    const state = {
-      interactionMode: "default",
-      hasT3Mcp: true,
-      hasDeviceTools: false,
-      hasBrowserTools: false,
-    } as const;
-    assert.include(
-      t3AcpPromptWithInstructions({ prompt: "Hi", state: { ...state, hasWorkTools: true } }),
-      "## Work Items",
-    );
-    // A state kept from before the Work tools is the same as one without them: nothing is resent.
-    assert.equal(
-      t3AcpPromptWithInstructions({
-        prompt: "Hi",
-        state: { ...state, hasWorkTools: false },
-        previousState: state,
-      }),
-      "Hi",
-    );
+    const prose = "Why does <t3_code_instructions> show up in chat?";
+    assert.equal(stripT3PromptInstructions(prose), prose);
   });
 });

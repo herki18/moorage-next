@@ -78,6 +78,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.serverSubscribeUpdateSummary
   | typeof WS_METHODS.moorageArtifactsSubscribe
   | typeof WS_METHODS.moorageInstructionsSubscribe
+  | typeof WS_METHODS.moorageMcpSubscribe
   | typeof WS_METHODS.moorageMemoryPage
   | typeof WS_METHODS.moorageProductsSubscribe
   | typeof WS_METHODS.moorageSkillsSubscribe
@@ -247,6 +248,14 @@ const authorizeRequest = Effect.fn("EnvironmentRpc.authorize")(function* (
   yield* guard.authorize(supervisor.target.environmentId, method, input);
 });
 
+// Indexing this with a generic tag gives one method. Casting `session.client[tag]` instead makes the
+// type-aware lint rules resolve the union of every unary method, which takes seconds.
+type UnaryRpcMethods = {
+  readonly [TTag in EnvironmentUnaryRpcTag]: (
+    input: EnvironmentRpcInput<TTag>,
+  ) => Effect.Effect<EnvironmentRpcSuccess<TTag>, EnvironmentRpcFailure<TTag>>;
+};
+
 export const requestInSession = Effect.fn("EnvironmentRpc.request", { attributes: routineSpan })(
   function* <TTag extends EnvironmentUnaryRpcTag>(
     session: RpcSession,
@@ -260,9 +269,8 @@ export const requestInSession = Effect.fn("EnvironmentRpc.request", { attributes
     });
     yield* authorizeRequest(tag, input);
     const observer = yield* EnvironmentRpcRequestObserver;
-    const method = session.client[tag] as (
-      input: EnvironmentRpcInput<TTag>,
-    ) => Effect.Effect<EnvironmentRpcSuccess<TTag>, EnvironmentRpcFailure<TTag>>;
+    const methods: UnaryRpcMethods = session.client;
+    const method = methods[tag];
     const completeObservation = yield* observer.observe({
       environmentId: supervisor.target.environmentId,
       environmentLabel: supervisor.target.label,
@@ -540,7 +548,8 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
   );
 }
 
-function subscribeDynamic<TTag extends EnvironmentSubscriptionRpcTag>(
+/** `makeInput` runs for each session, and a session that ends interrupts it. */
+export function subscribeDynamic<TTag extends EnvironmentSubscriptionRpcTag>(
   tag: TTag,
   makeInput: (session: RpcSession) => Effect.Effect<EnvironmentRpcInput<TTag>>,
   options?: SubscriptionOptions<TTag>,

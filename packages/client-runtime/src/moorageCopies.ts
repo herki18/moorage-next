@@ -59,5 +59,6 @@ export function copyStateText(
 /** The name of a kind, or null for one a newer server sends. */
 export function copyKindLabel(kind: string, resolve: MessageResolver): string | null {
   if (kind === "instructions") return resolve(msg("Instructions"));
+  if (kind === "mcp-servers") return resolve(msg("MCP servers"));
   return kind === "skills" ? resolve(msg("Skills")) : null;
 }

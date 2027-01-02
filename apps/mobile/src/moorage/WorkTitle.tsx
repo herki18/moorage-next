@@ -3,7 +3,7 @@ import {
   ALL_SCOPE,
   findWorkScope,
   productScope,
-} from "@t3tools/client-runtime/moorage-sample-work";
+} from "@t3tools/client-runtime/moorage-work-shapes";
 import { Platform, Pressable, View } from "react-native";
 
 import { SymbolView } from "../components/ui/AppSymbol";

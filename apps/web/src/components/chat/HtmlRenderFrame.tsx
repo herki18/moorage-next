@@ -2,11 +2,13 @@ import type { AssetResource } from "@t3tools/contracts/assets";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
+  clampHtmlRenderFitHeight,
   HTML_RENDER_COLUMN_WIDTH,
   HTML_RENDER_FULLSCREEN_PARAM,
+  HTML_RENDER_MAX_FIT_HEIGHT,
+  HTML_RENDER_SELECTION_PARAM,
   htmlRenderFileName,
   htmlRenderFitHeight,
-  htmlRenderPageScale,
   type HtmlRenderReference,
 } from "@t3tools/shared/htmlRender";
 import { T, useGT, Var } from "gt-react";
@@ -17,20 +19,21 @@ import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
 import { useOpenAssetUrlState } from "~/assets/openAssetUrl";
 
-import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { readRenderHeights, rememberRenderHeight, renderHeightKey } from "./htmlRenderHeights";
 import { HtmlRenderDialog } from "./HtmlRenderDialog";
-import { ScaledHtmlPage } from "./ScaledHtmlPage";
+import { htmlPageLayout, ScaledHtmlRenderDocument } from "./ScaledHtmlRenderDocument";
+import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const MIN_URL_LIFE_MS = 5 * 60_000;
 
-export function fullscreenSrc(url: string) {
+export function previewSrc(url: string, fullscreen: boolean) {
   const src = new URL(url, window.location.href);
-  src.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");
+  src.searchParams.set(HTML_RENDER_SELECTION_PARAM, "");
+  if (fullscreen) src.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");
   return src.href;
 }
 
@@ -46,7 +49,7 @@ export function ExpandedHtmlRender(
   const [page, setPage] = useState({ src: props.src, reconnects });
   const [completeSrc, setCompleteSrc] = useState<string | null>(null);
   if (page.reconnects !== reconnects && page.src !== completeSrc && assetUrl._tag === "Success") {
-    setPage({ src: fullscreenSrc(assetUrl.url), reconnects });
+    setPage({ src: previewSrc(assetUrl.url, true), reconnects });
   }
   return (
     <HtmlRenderDialog {...dialog} src={page.src} onComplete={() => setCompleteSrc(page.src)} />
@@ -54,28 +57,30 @@ export function ExpandedHtmlRender(
 }
 
 export function HtmlRenderFrame(props: {
+  readonly onAskInSideChat?: ((text: string) => boolean) | undefined;
+  readonly onCite?:
+    | ((text: string, sourceAnchor?: AssistantCitationSourceAnchor) => boolean)
+    | undefined;
   readonly environmentId: EnvironmentId;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef: ScopedThreadRef | undefined;
   readonly onFullscreenChange?: (fullscreen: boolean) => void;
 }) {
   const gt = useGT();
-  const { attachmentId, title, pageWidth } = props.htmlRender;
-  const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
+  const { attachmentId, title } = props.htmlRender;
+  const [boxWidth, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
+  const { width, scale } = htmlPageLayout(props.htmlRender, boxWidth);
   const observeBox = (box: HTMLDivElement) => {
     setWidth(box.clientWidth);
     return observeResize(box, ([entry]) => {
       if (entry) setWidth(entry.contentRect.width);
     });
   };
-  const layoutWidth = pageWidth ?? width;
-  const scale = htmlRenderPageScale(pageWidth, width);
   const [contentHeight, setContentHeight] = useState<number>();
   const [remembered] = useState(readRenderHeights);
   const knownHeight =
-    contentHeight ??
-    remembered.get(renderHeightKey(props.environmentId, attachmentId, layoutWidth));
-  const height = htmlRenderFitHeight(props.htmlRender, layoutWidth, knownHeight);
+    contentHeight ?? remembered.get(renderHeightKey(props.environmentId, attachmentId, width));
+  const height = htmlRenderFitHeight(props.htmlRender, width, knownHeight);
   const fileName = htmlRenderFileName(title);
   const resource = {
     _tag: "attachment" as const,
@@ -109,25 +114,28 @@ export function HtmlRenderFrame(props: {
     <div ref={observeBox} className="group/html-render relative" style={{ height: height * scale }}>
       {src !== null ? (
         <>
-          <ScaledHtmlPage pageWidth={pageWidth} height={height} scale={scale}>
-            <HtmlRenderDocument
-              src={src}
-              title={title}
-              threadRef={props.threadRef}
-              className="block size-full"
-              containScroll
-              awaitingHeight={knownHeight === undefined}
-              onContentHeight={(displayHeight, measured) => {
-                // Older published pages only send a height.
-                rememberRenderHeight(
-                  renderHeightKey(props.environmentId, attachmentId, measured.width ?? layoutWidth),
-                  measured.height,
-                );
-                setContentHeight(displayHeight);
-              }}
-              onFullscreenChange={onFullscreenChange}
-            />
-          </ScaledHtmlPage>
+          <ScaledHtmlRenderDocument
+            page={{ pageWidth: props.htmlRender.pageWidth, height, scale }}
+            src={previewSrc(src, false)}
+            title={title}
+            threadRef={props.threadRef}
+            onAskInSideChat={props.onAskInSideChat}
+            onCite={props.onCite}
+            className="block size-full"
+            containScroll
+            awaitingHeight={knownHeight === undefined}
+            onContentHeight={(displayHeight, measured) => {
+              // A held page asks for more than it gets, so its height would reopen it taller.
+              const held = displayHeight < clampHtmlRenderFitHeight(measured.height);
+              // Older published pages only send a height.
+              rememberRenderHeight(
+                renderHeightKey(props.environmentId, attachmentId, measured.width ?? width),
+                held ? HTML_RENDER_MAX_FIT_HEIGHT : measured.height,
+              );
+              setContentHeight(displayHeight);
+            }}
+            onFullscreenChange={onFullscreenChange}
+          />
           <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
             <SharedTooltipTrigger
               render={
@@ -141,7 +149,7 @@ export function HtmlRenderFrame(props: {
                         ? src
                         : await refresh().catch(() => null);
                     if (url !== null) {
-                      setExpandedSrc(fullscreenSrc(url));
+                      setExpandedSrc(previewSrc(url, true));
                     } else
                       toastManager.add({
                         type: "error",
@@ -164,6 +172,8 @@ export function HtmlRenderFrame(props: {
               src={expandedSrc}
               htmlRender={props.htmlRender}
               threadRef={props.threadRef}
+              onAskInSideChat={props.onAskInSideChat}
+              onCite={props.onCite}
               onClose={() => setExpandedSrc(null)}
             />
           ) : null}

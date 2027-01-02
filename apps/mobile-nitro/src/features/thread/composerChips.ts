@@ -1,7 +1,10 @@
+import type { ComposerModelMentionOccurrence } from "@t3tools/client-runtime/composer-model-mentions";
+import { collectModelMentionsAndDelegations } from "@t3tools/client-runtime/moorage-delegation";
 import {
-  collectComposerModelMentions,
-  type ComposerModelMentionOccurrence,
-} from "@t3tools/client-runtime/composer-model-mentions";
+  delegationChipLabel,
+  delegationChips,
+} from "@t3tools/client-runtime/moorage-delegation-text";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import type { ComposerContextRecord } from "@t3tools/contracts/composerContext";
@@ -153,6 +156,8 @@ export interface ComposerChipInputs {
   readonly skillLabels: ReadonlyMap<string, string>;
   /** `model:` mention sources the composer can run, to their label. */
   readonly modelLabels: ReadonlyMap<string, string>;
+  /** The machine's accounts, which name what `/delegate` put in the text. */
+  readonly providers?: ReadonlyArray<ServerProvider>;
   readonly theme: Theme;
   /** The previous result's inline tokens, so a chip keeps while backspace removes its space. */
   readonly previous: ReadonlyArray<ComposerInlineToken>;
@@ -172,6 +177,7 @@ export function composerChips(input: ComposerChipInputs): {
   readonly models: ReadonlyArray<ComposerModelMentionOccurrence>;
 } {
   const { text, theme } = input;
+  const resolve = input.resolve ?? mNow;
   // Parsing for formulas costs a Markdown pass; only `$` can open one.
   const findMath = text.includes("$") ? markdownMathRanges : undefined;
   const references = collectComposerContextReferences(text);
@@ -194,9 +200,17 @@ export function composerChips(input: ComposerChipInputs): {
   const taken = [...inline, ...links, ...(findMath ? composerMathRanges(text, findMath) : [])];
   // Like `$skill`, a typed model waits for whitespace so `gpt-6` cannot chip on the way to `gpt-6.1`,
   // and a chip already shown stays one when backspace removes the space after it.
-  const modelMentions = collectComposerModelMentions(text).filter(
+  const mentions = collectModelMentionsAndDelegations(text);
+  const delegationLabels = new Map(
+    delegationChips(
+      input.providers ?? [],
+      mentions.map((mention) => mention.source),
+    ).map((found) => [found.source, delegationChipLabel(found, resolve)]),
+  );
+  const labelOf = (source: string) => delegationLabels.get(source) ?? input.modelLabels.get(source);
+  const modelMentions = mentions.filter(
     (mention) =>
-      input.modelLabels.has(mention.source) &&
+      labelOf(mention.source) !== undefined &&
       (/\s/u.test(text[mention.end] ?? "") ||
         input.previousModels.some(
           (token) => token.start === mention.start && token.source === mention.source,
@@ -226,7 +240,6 @@ export function composerChips(input: ComposerChipInputs): {
     tintsIcon: look.icon !== null,
     color: chipColor(theme, look.accent),
   });
-  const resolve = input.resolve ?? mNow;
   const locale = input.locale ?? currentFormattingLocale();
   const chips: ComposerChip[] = [
     ...inline.map((token) =>
@@ -256,7 +269,7 @@ export function composerChips(input: ComposerChipInputs): {
       );
     }),
     ...models.map((mention) =>
-      chip(mention, input.modelLabels.get(mention.source) ?? mention.model, {
+      chip(mention, labelOf(mention.source) ?? mention.model, {
         accent: "",
         symbol: "cpu",
         icon: "bot",

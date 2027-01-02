@@ -1,4 +1,4 @@
-import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
+import { collectModelMentionsAndDelegations } from "@t3tools/client-runtime/moorage-delegation";
 import {
   providerSkillHasFile,
   type ProviderMentionSkill,
@@ -39,7 +39,7 @@ function SkillInlineText(props: {
       ),
     });
   }
-  for (const mention of collectComposerModelMentions(props.text)) {
+  for (const mention of collectModelMentionsAndDelegations(props.text)) {
     chips.push({
       start: mention.start,
       end: mention.end,

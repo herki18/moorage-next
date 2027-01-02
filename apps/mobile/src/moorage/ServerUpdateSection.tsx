@@ -5,6 +5,7 @@ import {
   describeServerUpdate,
   type ServerUpdateAction,
 } from "@t3tools/client-runtime/moorage-server-update";
+import { splitMoreInfoLink } from "@t3tools/client-runtime/state/server";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Pressable, View } from "react-native";
 
@@ -15,6 +16,7 @@ import { SettingsSection } from "../features/settings/components/SettingsSection
 import { useSelectWorkspaceDetail } from "../features/layout/workspace/useSelectWorkspaceDetail";
 import { cn } from "../lib/cn";
 import { useNowMinuteMs } from "../lib/clock";
+import { tryOpenExternalUrl } from "../lib/openExternalUrl";
 import { serverEnvironment } from "../state/server";
 import { useServerUpdateActions } from "./useServerUpdateActions";
 
@@ -35,7 +37,9 @@ export function ServerUpdateSection({ environmentId }: { readonly environmentId:
   const nowMs = toServerClock(environmentId, useNowMinuteMs(status !== null));
   const view = describeServerUpdate(status, nowMs, formatTime);
   if (view === null) return null;
-  const error = actions.error ?? view.failure;
+  const failure = actions.error ?? view.failure;
+  const error = failure === null ? null : splitMoreInfoLink(failure);
+  const moreInfoUrl = error?.moreInfoUrl ?? null;
 
   return (
     <SettingsSection title="Server update">
@@ -46,7 +50,19 @@ export function ServerUpdateSection({ environmentId }: { readonly environmentId:
         </View>
         {error === null ? null : (
           <Text selectable className="text-sm text-danger-foreground">
-            {error}
+            {error.text}
+            {moreInfoUrl === null ? null : (
+              <>
+                {" "}
+                <Text
+                  accessibilityRole="link"
+                  className="underline"
+                  onPress={() => void tryOpenExternalUrl(moreInfoUrl)}
+                >
+                  More info
+                </Text>
+              </>
+            )}
           </Text>
         )}
         {view.progress === null ? null : (

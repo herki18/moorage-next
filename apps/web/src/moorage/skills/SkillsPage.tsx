@@ -1,3 +1,4 @@
+import { skillStateOnPage } from "@t3tools/client-runtime/moorage-skills";
 import type { MoorageSkillProposal } from "@t3tools/contracts/moorageSkills";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -7,6 +8,7 @@ import {
   BoxesIcon,
   CheckCircle2Icon,
   FolderGit2Icon,
+  FolderSearchIcon,
   GlobeIcon,
   InboxIcon,
   LayersIcon,
@@ -42,15 +44,17 @@ import { PageSidebar, PageSidebarSection } from "../sidebar/PageSidebar";
 import { AddFromGitHubDialog } from "./AddFromGitHubDialog";
 import { useMayChangeSkills, useSkillsHome, useSkillsList, useSkillSuggestions } from "./data";
 import { ImportSkillDialog } from "./ImportSkillDialog";
+import { LocalSkillsDialog } from "./LocalSkillsDialog";
 import { NewSkillDialog } from "./NewSkillDialog";
 import { hasStoredSkillDraft } from "./skillDraft";
-import { isOnPage, skillStateOnPage } from "./skillPlaces";
+import { SkillsWithoutDescription } from "./SkillFields";
+import { isOnPage } from "./skillPlaces";
 import { SkillHead, SkillRow, SuggestedSkillRow } from "./SkillRow";
 import { SkillWorkspace } from "./SkillWorkspace";
-import { NewSkillSuggestionDialog } from "./SuggestionReview";
+import { SuggestionDialog } from "./SuggestionReview";
 
 type SkillsFilter = "all" | "on" | "suggestions" | "shared" | "product" | "project" | "retired";
-type Adding = "new" | "import" | "github";
+type Adding = "new" | "import" | "github" | "local";
 
 const FILTERS: ReadonlyArray<{
   readonly title: string;
@@ -206,6 +210,8 @@ export function SkillsPage({
   const { connected, server } = home;
   const names = new Set<string>(list.skills.map((skill) => skill.name));
   const proposal = newOnes.find(({ id }) => id === reviewing) ?? null;
+  /** A server from before that neither looks for skills on its disk nor hides an agent's own. */
+  const isOlder = list.skills.some(({ replacesOwn }) => replacesOwn === undefined);
   const addSkill = {
     page: scope,
     onClose: () => setAdding(null),
@@ -213,6 +219,14 @@ export function SkillsPage({
   };
   const buttons = (
     <>
+      {isOlder ? null : (
+        <BarButton
+          icon={FolderSearchIcon}
+          label={gt`Skills you already have`}
+          disabled={!connected}
+          onClick={() => setAdding("local")}
+        />
+      )}
       <BarButton
         icon={GitHubIcon}
         label={gt`Add from GitHub`}
@@ -328,6 +342,21 @@ export function SkillsPage({
             <ScrollArea className="min-h-0 flex-1">
               {shown.length + shownNew.length > 0 ? (
                 <>
+                  {scope.project === null ? null : (
+                    <SkillsWithoutDescription
+                      className="border-b px-4 py-2"
+                      skills={rows
+                        .filter(
+                          ({ skill, state }) => skill.retiredAt === null && state.mode === "listed",
+                        )
+                        .map(({ skill, state }) => ({
+                          name: skill.name,
+                          description: skill.description,
+                          rev: state.rev,
+                          scope: skill.scope.kind,
+                        }))}
+                    />
+                  )}
                   <SkillHead />
                   {shownNew.map((entry) => (
                     <SuggestedSkillRow
@@ -393,9 +422,15 @@ export function SkillsPage({
       </div>
 
       <NewSkillDialog open={adding === "new"} names={names} {...addSkill} />
-      <ImportSkillDialog open={adding === "import"} names={names} {...addSkill} />
+      <ImportSkillDialog
+        open={adding === "import"}
+        names={names}
+        hidesOwn={!isOlder}
+        {...addSkill}
+      />
       <AddFromGitHubDialog open={adding === "github"} {...addSkill} />
-      <NewSkillSuggestionDialog
+      <LocalSkillsDialog open={adding === "local"} server={server.label} {...addSkill} />
+      <SuggestionDialog
         proposal={proposal}
         skill={list.skills.find(({ name }) => name === proposal?.skillName) ?? null}
         mayChange={mayChange && connected}

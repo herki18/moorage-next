@@ -1,7 +1,8 @@
 import {
-  collectComposerModelMentions,
   formatComposerModelMention,
+  modelMentionLinkPattern,
 } from "@t3tools/client-runtime/composer-model-mentions";
+import type { DelegationChip } from "@t3tools/client-runtime/moorage-delegation-text";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 
 import { type MarkdownLinkEntry, markdownLinkPill } from "../markdown/markdownDocument.ts";
@@ -19,6 +20,8 @@ export interface MentionModel {
   readonly label: string;
   readonly providerLabel: string;
   readonly driver: string;
+  /** Set where the mention hands work over with `/delegate`; the label then says it all. */
+  readonly delegation?: Pick<DelegationChip, "title" | "accountName" | "providerName">;
 }
 
 const SKILL_SIGN = /\p{Sc}[A-Za-z0-9]/u;
@@ -35,6 +38,7 @@ const PROVIDER_CHIPS: Readonly<Record<string, { readonly accent?: string }>> = {
   codex: {},
   cursor: {},
   fx: {},
+  githubCopilot: {},
   kiro: { accent: "#9046FF" },
   muse: { accent: "#0081fb" },
   opencode: {},
@@ -47,11 +51,6 @@ export function mentionCandidates(text: string): {
   readonly models: boolean;
 } {
   return { skills: SKILL_SIGN.test(text), models: text.includes("model:") };
-}
-
-/** The sorted sources of the model mentions in `text`. */
-export function mentionedModelSources(text: string): ReadonlyArray<string> {
-  return [...new Set(collectComposerModelMentions(text).map((mention) => mention.source))].sort();
 }
 
 /** The skills `text` may name, so one message's pattern does not carry the provider's whole list. */
@@ -123,10 +122,7 @@ export function mentionLinkPattern(
     );
   }
   if (models.length > 0) {
-    // LRM and RLM can open a paragraph whose first word runs against the text direction.
-    patterns.push(
-      `(?<![^\\s,(\\["'\\u200E\\u200F])(?:${alternatives(models.map((model) => model.source))})(?=$|[\\s,"']|[.;:!?\\)\\]]+(?=$|[\\s,"']))`,
-    );
+    patterns.push(modelMentionLinkPattern(models.map((model) => model.source)));
   }
   return patterns.length === 0 ? null : patterns.map((pattern) => `(?:${pattern})`).join("|");
 }

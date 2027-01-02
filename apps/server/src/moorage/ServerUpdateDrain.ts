@@ -34,7 +34,9 @@ import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
 import * as HttpClient from "effect/http/HttpClient";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -42,7 +44,7 @@ import {
   hasPendingBackgroundTasksArraySql,
   pendingBackgroundTaskJsonSql,
 } from "../background/KeepAwake.ts";
-import { resolveNewestVersion } from "../cli/update.ts";
+import { resolveMirrorVersion, resolveNewestVersion } from "../cli/update.ts";
 import * as SelfUpdate from "../cloud/selfUpdate.ts";
 import * as ServiceLauncherClient from "../cloud/serviceLauncherClient.ts";
 import {
@@ -55,6 +57,9 @@ import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import { PULL_REQUEST_WATCH_CANDIDATE_CONDITION } from "../orchestration-v2/pullRequestWatch.ts";
 import * as UpdateDrainGate from "../orchestration-v2/UpdateDrainGate.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as Settings from "../serverSettings.ts";
 import * as UpdateDrainHold from "./UpdateDrainHold.ts";
@@ -65,6 +70,7 @@ const WORK_CHANGE_DEBOUNCE = Duration.millis(150);
 const INSTALL_WATCHDOG_TIMEOUT = Duration.minutes(3);
 const INSTALL_WATCHDOG_MAX_TIMEOUT = Duration.minutes(30);
 const FAILED_INSTALL_RETRY_BACKOFF = Duration.hours(6);
+const MAX_REFUSED_UPDATES = 20;
 const EVENT_STREAM_BACKOFF = Schedule.exponential("2 seconds").pipe(
   Schedule.modifyDelay(({ duration }) =>
     Effect.succeed(Duration.min(duration, Duration.minutes(2))),
@@ -75,6 +81,7 @@ const WORK_EVENTS: ReadonlySet<OrchestrationV2DomainEvent["type"]> = new Set([
   "run.created",
   "run.updated",
   "provider-thread.updated",
+  "subagent.updated",
   "thread.pull-request-synced",
   "thread.pull-request-link-updated",
   "thread.metadata-updated",
@@ -83,6 +90,34 @@ const WORK_EVENTS: ReadonlySet<OrchestrationV2DomainEvent["type"]> = new Set([
   "thread.settled",
   "thread.deleted",
 ]);
+
+/** An agent also updates on every progress note, and only its end can let an update go on. */
+const mayChangeWork = (event: OrchestrationV2DomainEvent) =>
+  WORK_EVENTS.has(event.type) &&
+  !(event.type === "subagent.updated" && event.payload.status === "running");
+
+interface TaskRow {
+  readonly threadId: string;
+  readonly threadTitle: string;
+  readonly projectId: string;
+  readonly projectTitle: string;
+  readonly runId: string | null;
+  readonly taskId: string | null;
+  readonly kind: string;
+  readonly label: string | null;
+  readonly description: string | null;
+  readonly startedAt: string | null;
+}
+
+/** The turn whose interruption stops what `threadId` still has at work in the background. */
+const latestStartedRunSql = (sql: SqlClient.SqlClient, threadId: Statement.Fragment) => sql`(
+  SELECT owner_run.run_id
+  FROM orchestration_v2_projection_runs AS owner_run
+  WHERE owner_run.thread_id = ${threadId}
+    AND owner_run.status NOT IN ('queued', 'preparing', 'starting')
+  ORDER BY owner_run.ordinal DESC
+  LIMIT 1
+)`;
 
 interface AvailableRelease {
   readonly version: string;
@@ -114,7 +149,10 @@ interface DrainInternalState {
   readonly available: AvailableRelease | null;
   readonly drain: ActiveDrain | null;
   readonly installingVersion: string | null;
+  /** What clients see. Whether a version may be tried again is in `failures`. */
   readonly lastFailure: InstallFailure | null;
+  /** By version, for this server run, so that one release's failure can't undo another's. */
+  readonly failures: ReadonlyMap<string, InstallFailure>;
   readonly autoDrainFiber: Fiber.Fiber<void, never> | null;
   readonly installWatchdogFiber: Fiber.Fiber<void, never> | null;
 }
@@ -124,16 +162,19 @@ const INITIAL_INTERNAL_STATE: DrainInternalState = {
   drain: null,
   installingVersion: null,
   lastFailure: null,
+  failures: new Map(),
   autoDrainFiber: null,
   installWatchdogFiber: null,
 };
 
 const isAutomaticRetrySuppressed = (
-  { lastFailure }: DrainInternalState,
+  { failures }: DrainInternalState,
   version: string,
   nowMs: number,
-): boolean =>
-  lastFailure?.version === version && (lastFailure.retryAt === null || nowMs < lastFailure.retryAt);
+): boolean => {
+  const failure = failures.get(version);
+  return failure !== undefined && (failure.retryAt === null || nowMs < failure.retryAt);
+};
 
 const extractFailureReason = (cause: Cause.Cause<unknown>, fallback: string): string => {
   const err = Cause.squash(cause);
@@ -149,11 +190,16 @@ const extractFailureReason = (cause: Cause.Cause<unknown>, fallback: string): st
   return line.length === 0 ? fallback : line.length > 240 ? `${line.slice(0, 237)}...` : line;
 };
 
-/** A release that did not start here stays a person's decision, whatever a later try ran into. */
-const withFailure = (state: DrainInternalState, failure: InstallFailure): InstallFailure =>
-  state.lastFailure?.version === failure.version && state.lastFailure.retryAt === null
-    ? { ...failure, step: "install", retryAt: null }
-    : failure;
+/**
+ * A release that did not start here, or refused this server, stays a person's decision, whatever a
+ * later try ran into.
+ */
+const withFailure = (state: DrainInternalState, failure: InstallFailure) => {
+  const earlier = state.failures.get(failure.version);
+  const lastFailure =
+    earlier?.retryAt === null ? { ...failure, step: earlier.step, retryAt: null } : failure;
+  return { lastFailure, failures: new Map(state.failures).set(failure.version, lastFailure) };
+};
 
 /** The launcher notes a code; the person reads this. The code stays in the server's log. */
 const launcherFailureReason = (code: string | undefined): string => {
@@ -243,12 +289,15 @@ export class ServerUpdateDrain extends Context.Service<
 const make = Effect.gen(function* () {
   const launcher = yield* ServiceLauncherClient.ServiceLauncherClient;
   const selfUpdate = yield* SelfUpdate.ServerSelfUpdate;
+  const refusedUpdates = yield* SelfUpdate.RefusedUpdates;
+  const policy = yield* ManagedPolicy.ManagedPolicy;
   const settings = yield* Settings.ServerSettingsService;
   const config = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const sql = yield* SqlClient.SqlClient;
   const httpClient = yield* HttpClient.HttpClient;
+  const runner = yield* ProcessRunner.ProcessRunner;
   const events = yield* OrchestrationEventStore.OrchestrationEventStore;
   const outbox = yield* EffectOutbox.EffectOutboxV2;
   const drainGate = yield* UpdateDrainGate.UpdateDrainGate;
@@ -270,7 +319,7 @@ const make = Effect.gen(function* () {
     draining: boolean,
   ) {
     const sentNow = yield* drainGate.sentNow;
-    const [runRows, taskRows, watchRows] = yield* Effect.all([
+    const [runRows, taskRows, agentRows, watchRows] = yield* Effect.all([
       sql<{
         readonly runId: string;
         readonly threadId: string;
@@ -347,31 +396,13 @@ const make = Effect.gen(function* () {
           AND thread.deleted_at IS NULL
         ORDER BY run.requested_at ASC, run.ordinal ASC
       `.pipe(NodeSqliteClient.readOnly),
-      sql<{
-        readonly threadId: string;
-        readonly threadTitle: string;
-        readonly projectId: string;
-        readonly projectTitle: string;
-        readonly runId: string | null;
-        readonly taskId: string | null;
-        readonly kind: string;
-        readonly label: string | null;
-        readonly description: string | null;
-        readonly startedAt: string | null;
-      }>`
+      sql<TaskRow>`
         SELECT
           provider_thread.thread_id AS threadId,
           COALESCE(thread.title, '') AS threadTitle,
           COALESCE(thread.project_id, '') AS projectId,
           COALESCE(project.title, '') AS projectTitle,
-          (
-            SELECT owner_run.run_id
-            FROM orchestration_v2_projection_runs AS owner_run
-            WHERE owner_run.thread_id = provider_thread.thread_id
-              AND owner_run.status NOT IN ('queued', 'preparing', 'starting')
-            ORDER BY owner_run.ordinal DESC
-            LIMIT 1
-          ) AS runId,
+          ${latestStartedRunSql(sql, sql`provider_thread.thread_id`)} AS runId,
           json_extract(task.value, '$.taskId') AS taskId,
           COALESCE(json_extract(task.value, '$.kind'), 'background_task') AS kind,
           json_extract(task.value, '$.label') AS label,
@@ -391,6 +422,41 @@ const make = Effect.gen(function* () {
         WHERE ${hasPendingBackgroundTasksArraySql(sql)}
           AND thread.deleted_at IS NULL
           AND ${pendingBackgroundTaskJsonSql(sql)}
+      `.pipe(NodeSqliteClient.readOnly),
+      // Claude's agents outlive the turn that started them without being among the pending tasks
+      // above. While that turn, or the agent that started this one, still works, it holds up the
+      // update itself; a turn that waits for a person does not.
+      sql<TaskRow>`
+        SELECT
+          agent.thread_id AS threadId,
+          COALESCE(thread.title, '') AS threadTitle,
+          COALESCE(thread.project_id, '') AS projectId,
+          COALESCE(project.title, '') AS projectTitle,
+          ${latestStartedRunSql(sql, sql`agent.thread_id`)} AS runId,
+          agent.subagent_id AS taskId,
+          'subagent' AS kind,
+          CASE WHEN json_valid(agent.payload_json)
+            THEN json_extract(agent.payload_json, '$.title') END AS label,
+          NULL AS description,
+          agent.started_at AS startedAt
+        FROM orchestration_v2_projection_subagents AS agent
+          INDEXED BY orchestration_v2_projection_subagents_running_native_idx
+        JOIN orchestration_v2_projection_threads AS thread
+          ON thread.thread_id = agent.thread_id
+        LEFT JOIN projection_projects AS project
+          ON project.project_id = thread.project_id
+        WHERE agent.origin = 'provider_native' AND agent.status = 'running'
+          AND thread.deleted_at IS NULL AND thread.archived_at IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_runs AS own_run
+            WHERE own_run.run_id = agent.run_id
+              AND own_run.status IN ('preparing', 'starting', 'running')
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_subagents AS parent
+            WHERE parent.child_thread_id = agent.thread_id
+              AND parent.origin = 'provider_native' AND parent.status = 'running'
+          )
       `.pipe(NodeSqliteClient.readOnly),
       sql<{
         readonly threadId: string;
@@ -498,27 +564,29 @@ const make = Effect.gen(function* () {
     }
 
     const seenFallbackTaskKeys = new Map<string, number>();
-    const backgroundTasks: Array<ServerUpdateBlockerTask> = taskRows.map((row) => {
-      const label = row.label ?? row.description ?? undefined;
-      let taskId = row.taskId;
-      if (taskId === null) {
-        const baseKey = [row.threadId, row.kind, row.startedAt ?? "", label ?? ""].join(":");
-        const seenCount = seenFallbackTaskKeys.get(baseKey) ?? 0;
-        seenFallbackTaskKeys.set(baseKey, seenCount + 1);
-        taskId = seenCount === 0 ? baseKey : `${baseKey}#${seenCount}`;
-      }
-      return {
-        taskId,
-        kind: row.kind,
-        ...(label === undefined ? {} : { label }),
-        runId: row.runId === null ? null : RunId.make(row.runId),
-        threadId: ThreadId.make(row.threadId),
-        threadTitle: row.threadTitle,
-        projectId: ProjectId.make(row.projectId),
-        projectTitle: row.projectTitle,
-        startedAt: row.startedAt,
-      };
-    });
+    const backgroundTasks: Array<ServerUpdateBlockerTask> = [...taskRows, ...agentRows].map(
+      (row) => {
+        const label = row.label ?? row.description ?? undefined;
+        let taskId = row.taskId;
+        if (taskId === null) {
+          const baseKey = [row.threadId, row.kind, row.startedAt ?? "", label ?? ""].join(":");
+          const seenCount = seenFallbackTaskKeys.get(baseKey) ?? 0;
+          seenFallbackTaskKeys.set(baseKey, seenCount + 1);
+          taskId = seenCount === 0 ? baseKey : `${baseKey}#${seenCount}`;
+        }
+        return {
+          taskId,
+          kind: row.kind,
+          ...(label === undefined ? {} : { label }),
+          runId: row.runId === null ? null : RunId.make(row.runId),
+          threadId: ThreadId.make(row.threadId),
+          threadTitle: row.threadTitle,
+          projectId: ProjectId.make(row.projectId),
+          projectTitle: row.projectTitle,
+          startedAt: row.startedAt,
+        };
+      },
+    );
 
     const nonBlockingWatches: Array<ServerUpdateNonBlockingWatch> = watchRows.map((row) => ({
       threadId: ThreadId.make(row.threadId),
@@ -644,6 +712,8 @@ const make = Effect.gen(function* () {
         ) {
           return latest;
         }
+        const failures = new Map(latest.failures);
+        if (downloaded && failures.get(version)?.step === "download") failures.delete(version);
         return {
           ...latest,
           available: {
@@ -656,38 +726,58 @@ const make = Effect.gen(function* () {
             waitingSince: latest.available?.waitingSince ?? nowIso,
             autoDrainAnchorAt: latest.available?.autoDrainAnchorAt ?? nowIso,
           },
-          lastFailure:
-            latest.lastFailure?.version !== version ||
-            (downloaded && latest.lastFailure.step === "download")
-              ? null
-              : latest.lastFailure,
+          lastFailure: failures.get(version) ?? null,
+          failures,
         };
       }),
     );
     yield* publishCurrent();
   });
 
-  /** Shows why a release cannot be installed. An older one that is already downloaded stays available. */
+  /**
+   * Shows why a release cannot be installed. An older one that is already downloaded stays
+   * available. One that would only refuse again is not offered.
+   */
   const recordFailure = Effect.fn("ServerUpdateDrain.recordFailure")(function* (
     failure: InstallFailure,
+    isOffered = true,
   ) {
     yield* withStateLock(
       Effect.gen(function* () {
         const nowIso = DateTime.formatIso(yield* DateTime.now);
-        yield* Ref.update(stateRef, (latest) => ({
-          ...latest,
-          available: latest.available ?? {
+        yield* Ref.update(stateRef, (latest) => {
+          const { available } = latest;
+          const offered = available ?? {
             version: failure.version,
             downloadedAt: null,
             waitingSince: nowIso,
             autoDrainAnchorAt: nowIso,
-          },
-          lastFailure: withFailure(latest, failure),
-        }));
+          };
+          return {
+            ...latest,
+            available: isOffered || offered.version !== failure.version ? offered : null,
+            ...withFailure(latest, failure),
+          };
+        });
       }),
     );
     yield* publishCurrent();
   });
+
+  /** The running version, and the one that an undone update goes back to, are always kept. */
+  const removeOldDownloads = Effect.fn("ServerUpdateDrain.removeOldDownloads")(
+    function* (staged: string) {
+      const { available, installingVersion } = yield* Ref.get(stateRef);
+      // Another one that a client named may be installing by now.
+      if (available?.version !== staged || (installingVersion ?? staged) !== staged) return;
+      yield* SelfUpdate.pruneRuntimes({ baseDir: config.baseDir, managed: true, staged }).pipe(
+        Effect.provideService(ProcessRunner.ProcessRunner, runner),
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+      );
+    },
+    Effect.catchCause((cause) => Effect.logWarning("Could not remove old downloads", { cause })),
+  );
 
   const ensureStaged = Effect.fn("ServerUpdateDrain.ensureStaged")(function* (version: string) {
     const current = yield* Ref.get(stateRef);
@@ -696,19 +786,33 @@ const make = Effect.gen(function* () {
       Effect.tapError((error) =>
         Effect.gen(function* () {
           const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-          yield* recordFailure({
-            version,
-            reason: error.reason,
-            step: "download",
-            // A failed download is worth trying at the next check. A refusal would only repeat.
-            retryAt: SelfUpdate.isPreflightBlocked(error.cause)
-              ? nowMs + Duration.toMillis(FAILED_INSTALL_RETRY_BACKOFF)
-              : nowMs,
-          });
+          const refusal = SelfUpdate.isPreflightBlocked(error.cause) ? error.cause : null;
+          const refusesUntilRestart = refusal?.untilRestart === true;
+          if (refusesUntilRestart) {
+            // T3 Code's own update buttons then say why, too. Every client's config carries the list.
+            yield* SubscriptionRef.update(refusedUpdates, (refusals) =>
+              [
+                ...refusals.filter(({ targetVersion }) => targetVersion !== version),
+                { targetVersion: version, reason: error.reason },
+              ].slice(-MAX_REFUSED_UPDATES),
+            );
+          }
+          yield* recordFailure(
+            {
+              version,
+              reason: error.reason,
+              step: "download",
+              // A failed download is worth trying at the next check. A refused one is deleted, so
+              // the server would fetch it over and over for the same answer.
+              retryAt: refusal === null ? nowMs : null,
+            },
+            !refusesUntilRestart,
+          );
         }),
       ),
     );
     yield* recordAvailableRelease(version, true);
+    yield* removeOldDownloads(version).pipe(Effect.forkIn(scope));
   });
 
   /** Downloads the newest known release, also when a newer one comes up meanwhile. */
@@ -746,7 +850,7 @@ const make = Effect.gen(function* () {
             current.available === null ? null : { ...current.available, autoDrainAnchorAt: nowIso },
           drain: null,
           installingVersion: null,
-          lastFailure: withFailure(current, {
+          ...withFailure(current, {
             version: input.targetVersion,
             reason: input.failureReason,
             step: "install",
@@ -1059,9 +1163,8 @@ const make = Effect.gen(function* () {
             yield* Ref.set(stateRef, { ...current, autoDrainFiber: null });
             return;
           }
-          const failure =
-            current.lastFailure?.version === current.available.version ? current.lastFailure : null;
-          if (failure !== null && failure.retryAt === null) {
+          const failure = current.failures.get(current.available.version);
+          if (failure?.retryAt === null) {
             yield* Ref.set(stateRef, { ...current, autoDrainFiber: null });
             return;
           }
@@ -1270,9 +1373,14 @@ const make = Effect.gen(function* () {
 
   const checkForNewRelease = Effect.fn("ServerUpdateDrain.checkForNewRelease")(function* () {
     if (!launcher.managed) return;
-    const targetVersion = yield* resolveNewestVersion(cliReleaseChannelOf(currentVersion)).pipe(
-      Effect.provideService(HttpClient.HttpClient, httpClient),
-    );
+    const channel = cliReleaseChannelOf(currentVersion);
+    // Preview builds are never offered as updates.
+    if (channel === "preview") return;
+    if (managedUpdateRefusal(policy.document, channel) !== undefined) return;
+    const mirror = managedUpdateMirror(policy.document);
+    const targetVersion = yield* (
+      mirror === undefined ? resolveNewestVersion(channel) : resolveMirrorVersion(mirror, channel)
+    ).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
     if (compareExactServiceVersions(targetVersion, currentVersion) <= 0) return;
     const current = yield* Ref.get(stateRef);
     if (current.installingVersion !== null) return;
@@ -1280,8 +1388,8 @@ const make = Effect.gen(function* () {
     if (
       launcherUpdate?.targetVersion === targetVersion &&
       (launcherUpdate.status === "rolled-back" || launcherUpdate.status === "failed") &&
-      current.lastFailure?.version !== targetVersion &&
-      current.available?.downloadedAt == null
+      !current.failures.has(targetVersion) &&
+      (current.available?.version !== targetVersion || current.available.downloadedAt === null)
     ) {
       // It already failed to start here, so only a person tries it again.
       yield* recordFailure({
@@ -1318,7 +1426,7 @@ const make = Effect.gen(function* () {
             // Filter before the live buffer so streaming message updates are never queued.
             events.streamProjectedApplicationEvents({
               afterSequence,
-              filter: (stored) => "event" in stored && WORK_EVENTS.has(stored.event.type),
+              filter: (stored) => "event" in stored && mayChangeWork(stored.event),
               project: ({ sequence }) => ({ sequence }),
             }),
           ),
@@ -1525,4 +1633,4 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(ServerUpdateDrain, make);
+export const layer = Layer.effect(ServerUpdateDrain, make).pipe(Layer.provide(ProcessRunner.layer));

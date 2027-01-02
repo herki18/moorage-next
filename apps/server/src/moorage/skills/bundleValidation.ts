@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import {
   type MoorageSkillFile,
   type MoorageSkillFileChange,
+  type MoorageSkillFileData,
   MoorageSkillInvalidBundleError,
   type MoorageSkillNotice,
   type MoorageSkillProposalWarning,
@@ -14,13 +15,20 @@ import {
   isSkillScript,
   normalizeSkillPath,
   normalizeSkillText,
+  skillTextOf,
   sortSkillFiles,
 } from "@t3tools/shared/moorageSkillBundle";
 import * as Effect from "effect/Effect";
 
+/** `content` is set for a file that is not text and may not be in the store yet. */
+export interface SkillFileWithContent extends MoorageSkillFile {
+  readonly content?: Uint8Array;
+}
+
 export interface ValidatedSkillFile extends MoorageSkillFile {
-  readonly bytes: Uint8Array;
   readonly blobDigest: string;
+  /** Null where the store has the content already. */
+  readonly bytes: Uint8Array | null;
 }
 
 export interface ValidatedSkillBundle {
@@ -50,22 +58,34 @@ function sha256Bytes(bytes: Uint8Array): string {
   return NodeCrypto.createHash("sha256").update(bytes).digest("hex");
 }
 
-export function computeBundleDigest(
-  files: ReadonlyArray<{
-    readonly path: string;
-    readonly executable: boolean;
-    readonly bytes: Uint8Array;
-  }>,
-): string {
-  const sorted = [...files].sort((left, right) => compareAscii(left.path, right.path));
+const encoder = new TextEncoder();
+
+/** The same content is always the same file, whoever sent it: text is never kept as a binary. */
+export function skillFileOf({
+  path,
+  data,
+  executable,
+}: MoorageSkillFileData): SkillFileWithContent {
+  const text = skillTextOf(data);
+  return text === null
+    ? {
+        path,
+        text: "",
+        executable,
+        binary: { digest: sha256Bytes(data), bytes: data.byteLength },
+        content: data,
+      }
+    : { path, text, executable };
+}
+
+export function computeBundleDigest(files: ReadonlyArray<MoorageSkillFile>): string {
   const hash = NodeCrypto.createHash("sha256");
-  const encoder = new TextEncoder();
-  for (const file of sorted) {
+  for (const { path, text, executable, binary } of sortSkillFiles(files)) {
     hash.update(
       lengthPrefixed([
-        encoder.encode(file.path),
-        new Uint8Array([file.executable ? 1 : 0]),
-        file.bytes,
+        encoder.encode(path),
+        new Uint8Array([(executable ? 1 : 0) + (binary === undefined ? 0 : 2)]),
+        encoder.encode(binary === undefined ? text : binary.digest),
       ]),
     );
   }
@@ -82,7 +102,6 @@ export function computeResolvedSetDigest(
 ): string {
   const sorted = [...entries].sort((left, right) => compareAscii(left.name, right.name));
   const hash = NodeCrypto.createHash("sha256");
-  const encoder = new TextEncoder();
   for (const entry of sorted) {
     hash.update(
       lengthPrefixed([
@@ -97,11 +116,13 @@ export function computeResolvedSetDigest(
 }
 
 // Pure bundle helper called inside SkillStore operation spans.
-export const applyBundleChanges = Effect.fnUntraced(function* (
+export const applyBundleChanges = Effect.fnUntraced(function* <E>(
   currentFiles: ReadonlyArray<MoorageSkillFile>,
   changes: ReadonlyArray<MoorageSkillFileChange>,
-): Effect.fn.Return<ReadonlyArray<MoorageSkillFile>, MoorageSkillInvalidBundleError> {
-  const byPath = new Map<string, MoorageSkillFile>();
+  /** Content the store has; null where it has none with that digest. */
+  stored: (digest: string) => Effect.Effect<Uint8Array | null, E>,
+): Effect.fn.Return<ReadonlyArray<SkillFileWithContent>, MoorageSkillInvalidBundleError | E> {
+  const byPath = new Map<string, SkillFileWithContent>();
   for (const file of currentFiles) {
     byPath.set(file.path.normalize("NFC"), file);
   }
@@ -140,6 +161,12 @@ export const applyBundleChanges = Effect.fnUntraced(function* (
           reason: "file-not-found",
         });
       }
+      if (existing.binary !== undefined) {
+        return yield* new MoorageSkillInvalidBundleError({
+          path: normalized,
+          reason: "replace-not-found",
+        });
+      }
       const old = normalizeSkillText(normalized, change.replace.old);
       const firstIndex = existing.text.indexOf(old);
       if (firstIndex === -1) {
@@ -167,33 +194,52 @@ export const applyBundleChanges = Effect.fnUntraced(function* (
       continue;
     }
 
-    const existing = byPath.get(normalized);
-    byPath.set(normalized, {
-      path: normalized,
-      text: change.text,
-      executable: change.executable ?? existing?.executable ?? false,
-    });
+    const executable = change.executable ?? byPath.get(normalized)?.executable ?? false;
+    if ("text" in change) {
+      byPath.set(normalized, { path: normalized, text: change.text, executable });
+      continue;
+    }
+    // Read again, not taken over: the sizes and what is text are for this server to say.
+    const data = "data" in change ? change.data : yield* stored(change.binary.digest);
+    if (data === null) {
+      return yield* new MoorageSkillInvalidBundleError({
+        path: normalized,
+        reason: "file-not-found",
+      });
+    }
+    byPath.set(normalized, skillFileOf({ path: normalized, data, executable }));
   }
 
   return sortSkillFiles([...byPath.values()]);
 });
 
-/** What is kept for these files: paths and line endings in one form, with their digests. */
+/**
+ * What is kept for these files: paths and line endings in one form, with their digests. A file with
+ * `binary` and no `content` must come from the store.
+ */
 export const validateSkillBundle = Effect.fnUntraced(function* (input: {
   readonly skillName: string;
-  readonly files: ReadonlyArray<MoorageSkillFile>;
+  readonly files: ReadonlyArray<SkillFileWithContent>;
 }): Effect.fn.Return<ValidatedSkillBundle, MoorageSkillInvalidBundleError> {
-  const written = input.files.map((file) => {
+  const written = input.files.map((file): SkillFileWithContent => {
     const path = normalizeSkillPath(file.path) ?? file.path;
-    return { path, text: normalizeSkillText(path, file.text), executable: file.executable };
+    return file.binary === undefined
+      ? { path, text: normalizeSkillText(path, file.text), executable: file.executable }
+      : { ...file, path };
   });
   const check = checkSkillBundle(input.skillName, written);
   if (check.problem !== null) return yield* new MoorageSkillInvalidBundleError(check.problem);
-  const encoder = new TextEncoder();
-  const files = sortSkillFiles(written).map((file): ValidatedSkillFile => {
-    const bytes = encoder.encode(file.text);
-    return { ...file, bytes, blobDigest: sha256Bytes(bytes) };
-  });
+  const contents = new Map(written.map((file) => [file.path, file.content]));
+  const files = sortSkillFiles(written).map(
+    ({ path, text, executable, binary }): ValidatedSkillFile => {
+      if (binary !== undefined) {
+        const bytes = contents.get(path) ?? null;
+        return { path, text, executable, binary, blobDigest: binary.digest, bytes };
+      }
+      const bytes = encoder.encode(text);
+      return { path, text, executable, blobDigest: sha256Bytes(bytes), bytes };
+    },
+  );
   return {
     files,
     digest: computeBundleDigest(files),
@@ -214,8 +260,11 @@ export function proposalWarnings(
   const was = checkSkillBundle(skillName, base);
   const is = checkSkillBundle(skillName, next);
   const warnings: Array<MoorageSkillProposalWarning> = [];
-  if (next.some((file) => isSkillScript(file) && file.text !== before.get(file.path)?.text))
-    warnings.push("scripts");
+  const changed = (file: MoorageSkillFile) => {
+    const was = before.get(file.path);
+    return file.text !== was?.text || file.binary?.digest !== was.binary?.digest;
+  };
+  if (next.some((file) => isSkillScript(file) && changed(file))) warnings.push("scripts");
   if (next.some((file) => file.executable && !before.get(file.path)?.executable))
     warnings.push("executable");
   if (is.allowedTools !== null && is.allowedTools !== was.allowedTools)

@@ -2,12 +2,15 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { MoorageSkillBinding } from "@t3tools/contracts/moorageSkills";
 import type { MoorageWorkActor } from "@t3tools/contracts/moorageWork";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../../config.ts";
 import * as ProductsDatabase from "../products/ProductsDatabase.ts";
+import { copyDigest } from "../copies/copyDigest.ts";
 import * as ProductStore from "../products/ProductStore.ts";
 import { computeBundleDigest, proposalWarnings, validateSkillBundle } from "./bundleValidation.ts";
 import * as SkillsDatabase from "./SkillsDatabase.ts";
@@ -29,7 +32,7 @@ const skillMd = (name: string, description: string, extraFrontmatter = "", body 
 const makeLayer = () => {
   const products = ProductStore.layer.pipe(Layer.provide(ProductsDatabase.layerMemory));
   const skills = SkillStore.layer.pipe(
-    Layer.provide(SkillsDatabase.layerMemory),
+    Layer.provideMerge(SkillsDatabase.layerMemory),
     Layer.provide(products),
   );
   return Layer.mergeAll(products, skills, ProductsDatabase.layerMemory).pipe(
@@ -183,12 +186,8 @@ describe("bundleValidation", () => {
           "script-not-executable",
         ]);
 
-        const d1 = computeBundleDigest([
-          { path: "scripts/run.sh", executable: false, bytes: new TextEncoder().encode("x") },
-        ]);
-        const d2 = computeBundleDigest([
-          { path: "scripts/run.sh", executable: true, bytes: new TextEncoder().encode("x") },
-        ]);
+        const d1 = computeBundleDigest([{ path: "scripts/run.sh", executable: false, text: "x" }]);
+        const d2 = computeBundleDigest([{ path: "scripts/run.sh", executable: true, text: "x" }]);
         assert.notStrictEqual(d1, d2);
       }),
   );
@@ -535,6 +534,108 @@ describe("SkillStore", () => {
       }).pipe(Effect.provide(makeLayer())),
   );
 
+  it.effect(
+    "keeps a trial to one Project until it ends, and takes fixed places along when asked",
+    () =>
+      Effect.gen(function* () {
+        const products = yield* ProductStore.ProductStore;
+        const store = yield* SkillStore.SkillStore;
+        const { slug: product } = yield* products.addProduct({ name: "Engine" });
+        const addProject = (repository: string) => products.addProject({ product, repository });
+        const { slug: tries } = yield* addProject("github.com/example/tries");
+        const { slug: other } = yield* addProject("github.com/example/other");
+        const { slug: fixed } = yield* addProject("github.com/example/fixed");
+        const file = (body: string) => ({
+          path: "SKILL.md",
+          text: skillMd("lint", "Lint", "", body),
+          executable: false,
+        });
+        yield* store.create(
+          { name: "lint", scope: { kind: "product", slug: product }, files: [file("one")] },
+          PERSON,
+        );
+        const publish = (
+          expectedHeadRev: number,
+          body: string,
+          more: { readonly onlyFor?: string; readonly movePinned?: boolean } = {},
+        ) =>
+          Effect.map(
+            store.publish(
+              { name: "lint", expectedHeadRev, changes: [file(body)], ...more },
+              PERSON,
+            ),
+            ({ skill }) => skill,
+          );
+        const pin = Effect.fnUntraced(function* (slug: string, pinnedRev: number | null) {
+          const { skill } = yield* store.get("lint");
+          const own = skill.bindings.find(({ target }) => "slug" in target && target.slug === slug);
+          return yield* store.setBinding(
+            {
+              name: "lint",
+              target: { kind: slug === product ? "product" : "project", slug },
+              mode: "listed",
+              pinnedRev,
+              expectedRevision: own?.revision ?? null,
+            },
+            PERSON,
+          );
+        });
+        const given = Effect.forEach([tries, other, fixed], (slug) =>
+          Effect.map(store.resolveForProject(slug), ({ skills }) => skills[0]!.effectiveRev),
+        );
+        const placesOf = ({
+          bindings,
+        }: {
+          readonly bindings: ReadonlyArray<MoorageSkillBinding>;
+        }) =>
+          bindings.map(({ target, pinnedRev }) => ["slug" in target ? target.slug : "", pinnedRev]);
+
+        assert.deepStrictEqual((yield* publish(1, "two", { onlyFor: tries })).trial, {
+          project: tries,
+          rev: 1,
+        });
+        assert.deepStrictEqual(yield* given, [2, 1, 1]);
+        yield* publish(2, "three");
+        yield* pin(fixed, 3);
+        assert.deepStrictEqual(yield* given, [3, 1, 3]);
+
+        // Back to what everybody else has: the trial is over, and the place fixed to 3 left it too.
+        const back = yield* publish(3, "one", { movePinned: true });
+        assert.isNull(back.trial);
+        assert.deepStrictEqual(placesOf(back), [[product, null]]);
+        assert.deepStrictEqual(yield* given, [4, 4, 4]);
+
+        const { revision } = yield* publish(4, "five", { onlyFor: tries });
+        assert.deepStrictEqual(yield* given, [5, 4, 4]);
+        const forAll = yield* store.endTrial({ name: "lint", expectedRevision: revision }, PERSON);
+        assert.isNull(forAll.trial);
+        assert.deepStrictEqual(yield* given, [5, 5, 5]);
+
+        // A place moves with the one above it only when both say the same afterwards.
+        yield* pin(product, 5);
+        yield* pin(fixed, 5);
+        yield* pin(other, 4);
+        assert.deepStrictEqual(placesOf(yield* publish(5, "four", { movePinned: true })), [
+          [product, null],
+          [other, 4],
+        ]);
+        assert.deepStrictEqual(placesOf(yield* pin(other, null)), [[product, null]]);
+        yield* pin(product, 5);
+        yield* pin(fixed, 4);
+        assert.deepStrictEqual(placesOf(yield* pin(fixed, null)), [
+          [product, 5],
+          [fixed, null],
+        ]);
+
+        // While a trial goes on, the newest version is an even older one elsewhere.
+        yield* pin(product, null);
+        const { headRev } = yield* publish(6, "seven", { onlyFor: tries });
+        yield* pin(fixed, headRev);
+        yield* publish(headRev, "eight", { movePinned: true });
+        assert.deepStrictEqual(yield* given, [headRev + 1, 6, headRev]);
+      }).pipe(Effect.provide(makeLayer())),
+  );
+
   it.effect("enforces proposal gating and person-only controls against agent actors", () =>
     Effect.gen(function* () {
       const store = yield* SkillStore.SkillStore;
@@ -614,6 +715,106 @@ describe("SkillStore", () => {
       const { revisions } = yield* store.get("deploy-check");
       assert.strictEqual(revisions[0]!.actor.type, "agent");
       assert.strictEqual(revisions[0]!.reviewedBy?.type, "person");
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect("keeps a picture byte for byte, and lets one go that only a suggestion had", () =>
+    Effect.gen(function* () {
+      const store = yield* SkillStore.SkillStore;
+      const restarted = Effect.scoped(
+        Effect.map(Layer.build(Layer.fresh(SkillStore.layer)), (context) =>
+          Context.get(context, SkillStore.SkillStore),
+        ),
+      );
+      const picture = new Uint8Array([137, 80, 78, 71, 0, 255]);
+      const other = new Uint8Array([137, 80, 78, 71, 0, 1]);
+      const encoder = new TextEncoder();
+      yield* store.create(
+        {
+          name: "brand",
+          scope: { kind: "shared" },
+          files: [
+            { path: "SKILL.md", data: encoder.encode(skillMd("brand", "Demo")), executable: false },
+            { path: "assets/logo.png", data: picture, executable: false },
+          ],
+        },
+        PERSON,
+      );
+      const { headFiles, skill } = yield* store.get("brand");
+      const [md, logo] = [headFiles[0]!, headFiles[1]!];
+      assert.deepStrictEqual(md, file("SKILL.md", skillMd("brand", "Demo")));
+      assert.deepInclude(logo, { path: "assets/logo.png", text: "" });
+      assert.strictEqual(logo.binary!.bytes, picture.byteLength);
+      assert.strictEqual(skill.totalBytes, encoder.encode(md.text).byteLength + picture.byteLength);
+      assert.deepStrictEqual(yield* store.fileContent(logo.binary!.digest), picture);
+
+      // Another name for the same content, which the app has not got itself.
+      const renamed = yield* store.publish(
+        {
+          name: "brand",
+          expectedHeadRev: 1,
+          changes: [
+            { path: "assets/logo.png", delete: true },
+            { path: "assets/mark.png", binary: { ...logo.binary!, bytes: 1 } },
+          ],
+        },
+        PERSON,
+      );
+      assert.deepStrictEqual(renamed.files[1], { ...logo, path: "assets/mark.png" });
+      // Text can't be passed off as something nobody reads.
+      const digestOfText = copyDigest(encoder.encode(md.text));
+      const hidden = yield* store
+        .publish(
+          {
+            name: "brand",
+            expectedHeadRev: 2,
+            changes: [{ path: "notes.bin", binary: { digest: digestOfText, bytes: 1 } }],
+          },
+          PERSON,
+        )
+        .pipe(Effect.flip);
+      assert.deepInclude(hidden, { path: "notes.bin", reason: "file-not-found" });
+
+      // As an app that knows only text goes back to version 1.
+      const emptied = yield* store
+        .publish(
+          {
+            name: "brand",
+            expectedHeadRev: 2,
+            changes: [{ path: "assets/logo.png", text: "", executable: false }],
+          },
+          PERSON,
+        )
+        .pipe(Effect.flip);
+      assert.deepInclude(emptied, { path: "assets/logo.png", reason: "binary-content" });
+
+      const suggest = () =>
+        store.propose(
+          { name: "brand", baseRevision: 2, changes: [{ path: "assets/new.png", data: other }] },
+          AGENT,
+        );
+      const rejected = yield* suggest();
+      const { files, baseFiles } = yield* store.getProposal(rejected.id);
+      assert.strictEqual(baseFiles.length, 2);
+      const { digest } = files.find(({ path }) => path === "assets/new.png")!.binary!;
+      assert.deepStrictEqual(yield* store.fileContent(digest), other);
+      yield* restarted;
+      yield* store.rejectProposal({ proposalId: rejected.id }, PERSON);
+      // Somebody may have the suggestion open in the editor.
+      assert.deepStrictEqual(yield* store.fileContent(digest), other);
+      yield* restarted;
+      assert.strictEqual(
+        (yield* store.fileContent(digest).pipe(Effect.flip))._tag,
+        "MoorageSkillInvalidBundleError",
+      );
+      const { id } = yield* suggest();
+      yield* store.approveProposal({ proposalId: id, note: "yes, publish it" }, PERSON);
+      yield* restarted;
+      assert.deepStrictEqual(yield* store.fileContent(digest), other);
+      assert.deepStrictEqual(yield* store.fileContent(logo.binary!.digest), picture);
+      const [newest, second] = (yield* store.get("brand")).revisions;
+      assert.strictEqual(newest!.reviewNote, "yes, publish it");
+      assert.notProperty(second, "reviewNote");
     }).pipe(Effect.provide(makeLayer())),
   );
 

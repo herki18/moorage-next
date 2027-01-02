@@ -1,11 +1,14 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { MoorageProductsList } from "@t3tools/contracts/moorageProducts";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
+import type { EnvironmentPresentation } from "../connection/presentation.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { chooseProductsHome } from "../moorageProducts.ts";
 import { persistQuery } from "./queryPersistence.ts";
 import {
   createEnvironmentRpcCommand,
@@ -65,5 +68,48 @@ export function createMoorageProductsEnvironmentAtoms<R, E>(
       label: "environment-command:moorage-products:remove-project",
       tag: WS_METHODS.moorageProductsRemoveProject,
     }),
+    claimDefaultCheckout: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:moorage-products:claim-default-checkout",
+      tag: WS_METHODS.moorageProductsClaimDefaultCheckout,
+    }),
+    chooseDefaultCheckout: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:moorage-products:choose-default-checkout",
+      tag: WS_METHODS.moorageProductsChooseDefaultCheckout,
+    }),
+    forgetCheckout: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:moorage-products:forget-checkout",
+      tag: WS_METHODS.moorageProductsForgetCheckout,
+    }),
+    bringBackCheckout: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:moorage-products:bring-back-checkout",
+      tag: WS_METHODS.moorageProductsBringBackCheckout,
+    }),
   };
 }
+
+/**
+ * The server whose Products a phone shows: it has none of its own, so it goes by the one it used
+ * before, which is undefined until that was read.
+ */
+export const createPhoneProductsHomeAtom = (input: {
+  readonly presentationsAtom: Atom.Atom<ReadonlyMap<EnvironmentId, EnvironmentPresentation>>;
+  readonly configValueAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>;
+  readonly rememberedAtom: Atom.Atom<EnvironmentId | null | undefined>;
+}) =>
+  Atom.make((get): ReturnType<typeof chooseProductsHome> => {
+    const remembered = get(input.rememberedAtom);
+    if (remembered === undefined) return { home: null, waiting: true };
+    return chooseProductsHome(
+      [...get(input.presentationsAtom)].map(([id, presentation]) => {
+        const capabilities = get(input.configValueAtom(id))?.environment.capabilities ?? null;
+        return {
+          id,
+          keepsProducts: capabilities === null ? null : capabilities.moorageProducts === true,
+          starting: presentation.connection.phase === "connecting",
+          exampleWork: capabilities?.moorageExampleWork === true,
+        };
+      }),
+      null,
+      remembered,
+    );
+  });

@@ -19,13 +19,13 @@ import {
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { foldLatinDiacritics } from "@t3tools/shared/path";
-import { graphemeCutIndex } from "@t3tools/shared/String";
 import { msg, part, plural } from "gt-i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
+import { useProjectsToGet } from "../../moorage/useProjectsToGet.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { type NewChatDraft, newChatDraftAtom, updateNewChat } from "../../state/newChat.ts";
 import { readNewThreadProject } from "../../state/newThreadProject.ts";
@@ -38,6 +38,7 @@ import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
+import { middleEllipsis } from "../../ui/middleEllipsis.ts";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
@@ -68,17 +69,8 @@ function selectionTarget(
   );
 }
 
-// Nitro's label only truncates at the tail, and a path's end is what tells workspaces apart.
 // About what a 12 pt line holds in a phone-width row; wider rows rarely need it.
 const SUBTITLE_MAX_CHARS = 40;
-function middleEllipsis(text: string): string {
-  const characters = Array.from(text);
-  if (characters.length <= SUBTITLE_MAX_CHARS) return text;
-  const head = graphemeCutIndex(characters, Math.ceil((SUBTITLE_MAX_CHARS - 1) / 2));
-  let tail = characters.length - Math.floor((SUBTITLE_MAX_CHARS - 1) / 2);
-  while (graphemeCutIndex(characters, tail) !== tail) tail += 1;
-  return `${characters.slice(0, head).join("")}…${characters.slice(tail).join("")}`;
-}
 
 function PickerRow(props: {
   readonly leading: React.ReactNode;
@@ -121,7 +113,7 @@ function PickerRow(props: {
           iosRenderer="label"
           ellipsizeMode="tail"
         >
-          {middleEllipsis(props.subtitle)}
+          {middleEllipsis(props.subtitle, SUBTITLE_MAX_CHARS)}
         </Text>
       </View>
       <Icon name="chevron.right" size={12} color={theme.chevron} />
@@ -176,7 +168,10 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
         isScratchProject(project, serverConfigs.get(project.environmentId)?.scratchWorkspaceRoot),
       ),
   );
-  const fold = (text: string) => foldLatinDiacritics(text).toLowerCase();
+  const fold = (text: string) =>
+    foldLatinDiacritics(text)
+      .toLowerCase()
+      .replace(/[\u2018\u2019]/g, "'");
   const needle = fold(query.trim());
   const visible =
     needle === ""
@@ -193,6 +188,20 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
   const connected = new Set(
     targets.flatMap((target) => (target.connected ? [target.environmentId] : [])),
   );
+
+  const projectsToGet = useProjectsToGet(query, (folder) => {
+    pendingScratchRef.current?.abort();
+    pendingScratchRef.current = null;
+    updateNewChat({
+      environmentId: folder.environmentId,
+      projectId: folder.id,
+      // The server keeps a first message while the code is cloned only for a worktree of its own.
+      workspaceMode: "worktree",
+      baseBranch: null,
+      repositories: null,
+    });
+    navigation.goBack();
+  });
 
   const addProject = () => {
     dismissKeyboard();
@@ -267,7 +276,7 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
             })}
       />
       <ScrollPage gap={12} paddingTop={8} paddingBottom={36} paddingHorizontal={20}>
-        {context.scratchOffered && listed.length > 0 ? (
+        {context.scratchOffered && (listed.length > 0 || projectsToGet.any) ? (
           <GroupedSection key="scratch">
             <PickerRow
               leading={<Icon name="text.bubble" size={18} color={theme.iconMuted} />}
@@ -278,7 +287,7 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
             />
           </GroupedSection>
         ) : null}
-        {listed.length === 0 ? (
+        {listed.length === 0 && !projectsToGet.any ? (
           <View
             key="empty"
             layout={{
@@ -304,7 +313,7 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
               />
             ) : null}
           </View>
-        ) : visible.length === 0 ? (
+        ) : visible.length === 0 && projectsToGet.shown.length === 0 ? (
           <View key="none" layout={{ alignItems: "center", gap: 8, padding: 24, paddingTop: 32 }}>
             <Text fontSize={18} fontWeight="bold" color={theme.foreground}>
               {m(msg("No matching projects"))}
@@ -313,7 +322,7 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
               {m(msg("Try a different project name or workspace path."))}
             </Text>
           </View>
-        ) : (
+        ) : visible.length === 0 ? null : (
           <GroupedSection key="projects">
             {visible.map((scope) => {
               const project = selectionTarget(scope, environmentId, connected);
@@ -345,6 +354,24 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
                 />
               );
             })}
+          </GroupedSection>
+        )}
+        {projectsToGet.shown.length === 0 ? null : (
+          <GroupedSection key="projects-to-get">
+            {projectsToGet.shown.map((project) => (
+              <PickerRow
+                key={project.slug}
+                leading={<Icon name="arrow.down.circle" size={18} color={theme.iconMuted} />}
+                title={project.name}
+                subtitle={
+                  project.slug === projectsToGet.startingSlug
+                    ? m(msg("Starting…"))
+                    : m(msg("Gets its code first"))
+                }
+                disabled={projectsToGet.startingSlug !== null}
+                onPress={() => void projectsToGet.pick(project)}
+              />
+            ))}
           </GroupedSection>
         )}
       </ScrollPage>

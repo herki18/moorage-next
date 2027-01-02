@@ -16,7 +16,7 @@ import * as Toolkit from "effect/ai/Toolkit";
 
 import * as McpInvocationContext from "../../../mcp/McpInvocationContext.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
-import { offeredWhereWorkIsKept } from "../../work/agent/tools.ts";
+import { offeredWhereWorkIsKept } from "../../offeredTools.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,

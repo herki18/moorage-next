@@ -1,4 +1,5 @@
 import { buildStarterSkillMd } from "@t3tools/client-runtime/moorage-skills";
+import type { MoorageSkillScope } from "@t3tools/contracts/moorageSkills";
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -16,13 +17,13 @@ import type { WorkScope } from "../products/data";
 import { send, skillsEnvironment } from "../products/store";
 import { skillProblem } from "./data";
 import {
+  Field,
   Problem,
   scopeOfPage,
   SkillDescriptionField,
   SkillNameField,
   skillNameProblem,
-  SkillPlaceFields,
-  type SkillPlace,
+  SkillScopeSelect,
 } from "./SkillFields";
 
 export interface AddSkillDialogProps {
@@ -33,7 +34,7 @@ export interface AddSkillDialogProps {
   readonly onOpenSkill: (name: string) => void;
 }
 
-const NOTHING = { name: "", description: "", place: null as SkillPlace | null };
+const NOTHING = { name: "", description: "", scope: null as MoorageSkillScope | null };
 
 /** What was typed stays when the dialog closes by itself; only Cancel and a new skill clear it. */
 export function NewSkillDialog({ open, page, names, onClose, onOpenSkill }: AddSkillDialogProps) {
@@ -45,7 +46,8 @@ export function NewSkillDialog({ open, page, names, onClose, onOpenSkill }: AddS
 
   const { name } = typed;
   const description = typed.description.trim();
-  const place = typed.place ?? { scope: scopeOfPage(page), mode: "listed" };
+  const scope = typed.scope ?? scopeOfPage(page);
+  const belongsTo = gt`Belongs to`;
   const nameProblem = skillNameProblem(name, names, m);
 
   const clear = () => {
@@ -58,8 +60,8 @@ export function NewSkillDialog({ open, page, names, onClose, onOpenSkill }: AddS
     setProblem(null);
     const sent = await send(skillsEnvironment.create, {
       name,
-      scope: place.scope,
-      initialMode: place.mode,
+      scope,
+      initialMode: "off",
       files: [
         { path: "SKILL.md", text: buildStarterSkillMd({ name, description }), executable: false },
       ],
@@ -78,7 +80,10 @@ export function NewSkillDialog({ open, page, names, onClose, onOpenSkill }: AddS
             <T>New skill</T>
           </DialogTitle>
           <DialogDescription>
-            <T>It starts with a short SKILL.md, which you then fill in.</T>
+            <T>
+              It starts with a short SKILL.md, which you then fill in. It is off: no agent gets it
+              until you turn it on.
+            </T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -93,10 +98,23 @@ export function NewSkillDialog({ open, page, names, onClose, onOpenSkill }: AddS
               description={typed.description}
               onChange={(next) => setTyped({ ...typed, description: next })}
             />
-            <SkillPlaceFields
-              place={place}
-              onChange={(next) => setTyped({ ...typed, place: next })}
-            />
+            <Field
+              label={belongsTo}
+              hint={
+                scope.kind === "shared"
+                  ? gt`Every product and project can use it.`
+                  : gt`It can be on only here.`
+              }
+            >
+              {(control) => (
+                <SkillScopeSelect
+                  control={control}
+                  label={belongsTo}
+                  scope={scope}
+                  onChange={(next) => setTyped({ ...typed, scope: next })}
+                />
+              )}
+            </Field>
             <Problem text={problem} />
           </div>
         </DialogPanel>

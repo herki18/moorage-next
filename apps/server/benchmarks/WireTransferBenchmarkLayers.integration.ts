@@ -45,6 +45,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as EnvironmentAuth from "../src/auth/EnvironmentAuth.ts";
 import * as PairingGrantStore from "../src/auth/PairingGrantStore.ts";
 import * as ServerSecretStore from "../src/auth/ServerSecretStore.ts";
+import * as ServerSelfUpdate from "../src/cloud/selfUpdate.ts";
 import * as SessionStore from "../src/auth/SessionStore.ts";
 import * as BackgroundPolicy from "../src/background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../src/background/HostPowerMonitor.ts";
@@ -77,6 +78,7 @@ import * as ExternalLauncher from "../src/process/externalLauncher.ts";
 import * as ProcessRunner from "../src/processRunner.ts";
 import * as ManagedProjectFolders from "../src/project/ManagedProjectFolders.ts";
 import * as ProjectCloneTracker from "../src/project/ProjectCloneTracker.ts";
+import * as CheckoutSetup from "../src/moorage/products/CheckoutSetup.ts";
 import * as ProjectEnrichmentService from "../src/project/ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "../src/project/ProjectFaviconResolver.ts";
 import * as ProjectService from "../src/project/ProjectService.ts";
@@ -321,6 +323,16 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
       }),
     ),
     Layer.succeed(TerminalManager.TerminalManager, input.terminalManager),
+    ServerSelfUpdate.layerRefusedUpdates,
+    Layer.succeed(
+      CheckoutSetup.CheckoutSetup,
+      CheckoutSetup.CheckoutSetup.of({
+        start: Effect.fn("wireBench.CheckoutSetup.start")(() => Effect.succeed(null)),
+        worktreeScripts: Effect.fn("wireBench.CheckoutSetup.worktreeScripts")(() =>
+          Effect.succeed(null),
+        ),
+      }),
+    ),
     Layer.succeed(
       HostResources.HostResources,
       HostResources.HostResources.of({
@@ -334,7 +346,8 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
           diskTotalBytes: null,
         }),
         pressure: Stream.never,
-        readPressure: Effect.succeed(CALM_HOST_PRESSURE),
+        readPressure: Effect.succeed({ ...CALM_HOST_PRESSURE, unmeasured: [] }),
+        mounts: Effect.succeed([]),
       }),
     ),
     Layer.succeed(
@@ -403,6 +416,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
     Layer.succeed(
       DirectEndpoints.DirectEndpoints,
       DirectEndpoints.DirectEndpoints.of({
+        subscribeChanges: Effect.succeed(Stream.empty),
         resolveAvailable: Effect.fn("wireBench.DirectEndpoints.resolveAvailable")(() =>
           Effect.succeed([{ kind: "lan" as const, httpBaseUrl: "http://127.0.0.1:3773/" }]),
         ),

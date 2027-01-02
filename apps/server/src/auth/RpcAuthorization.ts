@@ -51,12 +51,17 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.moorageArtifactsList]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageArtifactsGet]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageArtifactsSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.moorageThreadFoldersInspect]: AuthOrchestrationReadScope,
+  [WS_METHODS.moorageThreadFoldersMain]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageCopiesSent]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageInstructionsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageInstructionsGet]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageInstructionsVersion]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageInstructionsOfThread]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageInstructionsWaiting]: AuthOrchestrationReadScope,
+  [WS_METHODS.moorageMcpSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.moorageMcpGet]: AuthOrchestrationReadScope,
+  [WS_METHODS.moorageMcpHere]: AuthOrchestrationReadScope,
   // Whose agents they are is only sent to people who may change their limits.
   [WS_METHODS.moorageMemoryPage]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageProductsList]: AuthOrchestrationReadScope,
@@ -73,10 +78,14 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.moorageSkillsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageSkillsGet]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageSkillsRevision]: AuthOrchestrationReadScope,
+  [WS_METHODS.moorageSkillsFile]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageSkillsProposalsList]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageSkillsProposalGet]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageSkillsResolve]: AuthOrchestrationReadScope,
   [WS_METHODS.moorageSkillsForThread]: AuthOrchestrationReadScope,
+  // From folders of the server's person, for someone who may add what is in them.
+  [WS_METHODS.moorageSkillsLocalList]: AuthOrchestrationOperateScope,
+  [WS_METHODS.moorageSkillsLocalRead]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: AuthOrchestrationReadScope,
@@ -181,6 +190,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverRetryResourceTelemetry]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverGetUsageSummary]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverRefreshUsageRates]: AuthDiagnosticsReadScope,
+  [WS_METHODS.serverGetWrappedHistory]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverSignalProcess]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverReportClientActivity]: AuthOrchestrationReadScope,
   [WS_METHODS.serverReportClientError]: AuthOrchestrationReadScope,
@@ -215,6 +225,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.issuesTemplates]: AuthOrchestrationReadScope,
   [WS_METHODS.issuesCandidates]: AuthOrchestrationReadScope,
   [WS_METHODS.issuesLinkedThreads]: AuthOrchestrationReadScope,
+  [WS_METHODS.guestShareList]: AuthOrchestrationReadScope,
   [WS_METHODS.issueTrackersList]: AuthOrchestrationReadScope,
   [WS_METHODS.issueTrackersConnect]: AuthSettingsWriteScope,
   [WS_METHODS.issueTrackersBindProject]: AuthSettingsWriteScope,
@@ -248,6 +259,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.projectsCreateNew]: AuthOrchestrationOperateScope,
   [WS_METHODS.shellOpenInEditor]: AuthOrchestrationOperateScope,
   [WS_METHODS.filesystemBrowse]: AuthFilesystemReadScope,
+  [WS_METHODS.filesystemRoots]: AuthFilesystemReadScope,
   [WS_METHODS.workspaceListFolders]: AuthFilesystemReadScope,
   // The command text comes out of a file in the project folder.
   [WS_METHODS.workspaceLayoutCommands]: AuthFilesystemReadScope,
@@ -387,6 +399,9 @@ const requiredScopesForRpcCall = (
 ): ReadonlyArray<AuthEnvironmentScope> => {
   if (method === WS_METHODS.serverRetryResourceTelemetry) {
     return [AuthEnvironmentMaintainScope, AuthDiagnosticsReadScope];
+  }
+  if (method === WS_METHODS.serverGetWrappedHistory) {
+    return [AuthDiagnosticsReadScope, AuthOrchestrationReadScope];
   }
   if (method === WS_METHODS.assetsCreateUrl) {
     const { resource } = decodeAssetCreateUrlInput(payload);

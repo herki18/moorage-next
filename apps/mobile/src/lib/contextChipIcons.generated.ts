@@ -1,6 +1,7 @@
 import type { ImageSourcePropType } from "react-native";
 
 export const CONTEXT_CHIP_ICON_SOURCES = {
+  "app-window": require("../../assets/context-chip-icons/app-window.png"),
   blocks: require("../../assets/context-chip-icons/blocks.png"),
   "book-open": require("../../assets/context-chip-icons/book-open.png"),
   bot: require("../../assets/context-chip-icons/bot.png"),
@@ -48,6 +49,10 @@ export const PROVIDER_CHIP_ICONS: Readonly<
   },
   fx: {
     source: require("../../assets/context-chip-icons/provider-fx.png"),
+    tintsIcon: true,
+  },
+  githubCopilot: {
+    source: require("../../assets/context-chip-icons/provider-githubCopilot.png"),
     tintsIcon: true,
   },
   kiro: {

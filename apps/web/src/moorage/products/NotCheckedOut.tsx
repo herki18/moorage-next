@@ -54,7 +54,7 @@ export function NotCheckedOut({
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button size="sm" onClick={() => setFirstStart(scope.projects)}>
+        <Button size="sm" onClick={() => setFirstStart({ projects: scope.projects })}>
           <MonitorDownIcon />
           Get the code
         </Button>

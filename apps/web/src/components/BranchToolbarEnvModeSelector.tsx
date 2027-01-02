@@ -12,6 +12,13 @@ import {
 } from "./BranchToolbar.logic";
 import { useComposerMenuProps } from "./chat/composerEventScope";
 import { PreviousWorktreeItemContent } from "./PreviousWorktreeItemContent";
+import { ContinueInSelectItems } from "~/moorage/threadFolders/ContinueInItems";
+import {
+  chosenSeedOf,
+  type ContinueInSeed,
+  continueInSeedOf,
+  continueInValue,
+} from "~/moorage/threadFolders/continueIn";
 import {
   Select,
   SelectGroup,
@@ -36,6 +43,9 @@ interface BranchToolbarEnvModeSelectorProps {
   previousWorktreeLabel?: string | null;
   previousWorktreeBranch?: string | null;
   onUsePreviousWorktree?: () => void;
+  /** Moorage Next: in a Project's folder, its other threads' folders instead of only the last one. */
+  continueIn?: ReadonlyArray<ContinueInSeed>;
+  onContinueIn?: (seed: ContinueInSeed) => void;
 }
 
 export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSelector({
@@ -47,6 +57,8 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
   previousWorktreeLabel,
   previousWorktreeBranch = null,
   onUsePreviousWorktree,
+  continueIn = [],
+  onContinueIn,
 }: BranchToolbarEnvModeSelectorProps) {
   const gt = useGT();
   const m = useMessages();
@@ -55,16 +67,21 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
     useAtomValue(primaryServerKeybindingsAtom),
     "composer.workspace",
   );
-  const showPreviousWorktree = Boolean(previousWorktreeLabel && onUsePreviousWorktree);
+  // A folder picked under Continue in is its own choice, so the others stay as they are.
+  const chosenSeed = chosenSeedOf(continueIn, activeWorktreePath);
+  const currentWorktreePath = chosenSeed === null ? activeWorktreePath : null;
+  const showPreviousWorktree =
+    continueIn.length === 0 && Boolean(previousWorktreeLabel && onUsePreviousWorktree);
   const envModeItems = [
     {
       value: "local",
-      label: resolveCurrentWorkspaceLabel(activeWorktreePath, m),
+      label: resolveCurrentWorkspaceLabel(currentWorktreePath, m),
     },
     { value: "worktree", label: resolveEnvModeLabel("worktree", m) },
     ...(showPreviousWorktree && previousWorktreeLabel
       ? [{ value: PREVIOUS_WORKTREE_SELECT_VALUE, label: previousWorktreeLabel }]
       : []),
+    ...continueIn.map((seed) => ({ value: continueInValue(seed), label: seed.title })),
   ];
 
   const stopContextMenuMouseDown = (event: ReactMouseEvent) => {
@@ -115,10 +132,15 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
   return (
     <Select
       modal={false}
-      value={effectiveEnvMode}
+      value={chosenSeed === null ? effectiveEnvMode : continueInValue(chosenSeed)}
       onValueChange={(value: string | null) => {
         if (value === PREVIOUS_WORKTREE_SELECT_VALUE) {
           onUsePreviousWorktree?.();
+          return;
+        }
+        const seed = value === null ? null : continueInSeedOf(value, continueIn);
+        if (seed) {
+          onContinueIn?.(seed);
           return;
         }
         onEnvModeChange(value as EnvMode);
@@ -138,9 +160,10 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         }
         label={
           <>
-            {effectiveEnvMode === "worktree"
-              ? resolveEnvModeLabel("worktree", m)
-              : resolveCurrentWorkspaceLabel(activeWorktreePath, m)}
+            {chosenSeed?.title ??
+              (effectiveEnvMode === "worktree"
+                ? resolveEnvModeLabel("worktree", m)
+                : resolveCurrentWorkspaceLabel(activeWorktreePath, m))}
             {shortcutLabel ? ` · ${shortcutLabel}` : null}
           </>
         }
@@ -159,7 +182,11 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
       <SelectPopup
         alignItemWithTrigger={false}
         {...composerFloatingLayerProps}
-        className={showPreviousWorktree ? "w-[min(21rem,calc(100vw-2rem))]" : undefined}
+        className={
+          showPreviousWorktree || continueIn.length > 0
+            ? "w-[min(21rem,calc(100vw-2rem))]"
+            : undefined
+        }
       >
         <SelectGroup>
           <SelectGroupLabel>
@@ -167,12 +194,12 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
           </SelectGroupLabel>
           <SelectItem value="local">
             <span className="inline-flex items-center gap-1.5">
-              {activeWorktreePath ? (
+              {currentWorktreePath ? (
                 <FolderGitIcon className="size-3" />
               ) : (
                 <FolderIcon className="size-3" />
               )}
-              {resolveCurrentWorkspaceLabel(activeWorktreePath, m)}
+              {resolveCurrentWorkspaceLabel(currentWorktreePath, m)}
             </span>
           </SelectItem>
           <SelectItem value="worktree">
@@ -186,6 +213,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
               <PreviousWorktreeItemContent branch={previousWorktreeBranch} />
             </SelectItem>
           ) : null}
+          <ContinueInSelectItems seeds={continueIn} />
         </SelectGroup>
       </SelectPopup>
     </Select>

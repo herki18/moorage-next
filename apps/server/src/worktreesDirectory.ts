@@ -1,4 +1,3 @@
-import { worktreesSetting } from "@t3tools/shared/agentFolder";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -31,7 +30,6 @@ export function isFilesystemRoot(directory: string, path: Path.Path): boolean {
 export function managedWorktreesDirectories(
   settings: {
     readonly worktreesDirectory: string;
-    readonly agentFolder?: string;
     readonly previousWorktreesDirectories: ReadonlyArray<string>;
   },
   defaultDir: string,
@@ -39,7 +37,7 @@ export function managedWorktreesDirectories(
   home: string,
 ): ReadonlyArray<string> {
   const directories = new Set([defaultDir]);
-  for (const setting of [worktreesSetting(settings), ...settings.previousWorktreesDirectories]) {
+  for (const setting of [settings.worktreesDirectory, ...settings.previousWorktreesDirectories]) {
     const directory = resolveWorktreesDirectory(setting, defaultDir, path, home);
     if (directory !== null) directories.add(directory);
   }

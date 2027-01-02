@@ -10,7 +10,7 @@ export function oneRepositorySpelling(key: string): string {
 }
 
 /** A web or Git address for what a person typed: they may leave out `https://`. */
-function remoteOf(written: string): string {
+export function repositoryRemote(written: string): string {
   const text = written.trim();
   const named = /^[a-z][a-z0-9+.-]*:\/\//i.test(text) || /^[^/\s]+:(?!\d+\/)/.test(text);
   return named ? text : `https://${text}`;
@@ -21,7 +21,7 @@ function remoteOf(written: string): string {
  * same key T3 Code's server gives a checkout. Null for text that names no repository.
  */
 export function repositoryKey(written: string): string | null {
-  const remote = remoteOf(written);
+  const remote = repositoryRemote(written);
   return parseGitRemoteRepository(remote) === null
     ? null
     : oneRepositorySpelling(sourceControlClients.repositoryKeyFromRemote(remote));

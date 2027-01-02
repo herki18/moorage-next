@@ -10,7 +10,8 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import { acquireServiceSelectionLock } from "./cloud/serviceSelectionLock.ts";
 import { RESTORE_OOMD_WATCH_SCRIPT } from "./cloud/userManagerOom.ts";
-import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
+import { windowsPowerShellPath, windowsSystem32Path } from "@t3tools/shared/windowsSystem";
+import { fileSystemBlockSize } from "./fileSystemBlockSize.ts";
 import { isNoCopyOnWrite, markNoCopyOnWrite, onBtrfs, setNoCopyOnWrite } from "./noCopyOnWrite.ts";
 import * as MoorageBuildServiceRuntime from "./moorage/buildServiceRuntime.ts";
 import * as MoorageDatabases from "./moorage/companionDatabases.ts";
@@ -32,6 +33,9 @@ import {
   disabledServiceTask,
   encodeServiceTask,
   parseServiceState,
+  LIST_SCHEDULED_TASKS_SCRIPT,
+  schtasksArgsForRegisteredName,
+  schtasksMayNeedRegisteredName,
   serviceTaskIsDisabled,
   serviceUnitBaseDirOf,
   serviceUnitLogPathOf,
@@ -146,13 +150,29 @@ export interface ServiceUnit {
   readonly reload: () => Promise<void>;
 }
 
-const SCHTASKS = () => windowsSystem32Path(process.env, "schtasks.exe");
-
-const runSchtasks = (...args: ReadonlyArray<string>) =>
-  NodeUtil.promisify(NodeChildProcess.execFile)(SCHTASKS(), args, {
+const runWindowsTool = (command: string, args: ReadonlyArray<string>) =>
+  NodeUtil.promisify(NodeChildProcess.execFile)(command, args, {
     windowsHide: true,
     timeout: 30_000,
   });
+
+async function runSchtasks(...args: ReadonlyArray<string>): Promise<{ readonly stdout: string }> {
+  const schtasks = windowsSystem32Path(process.env, "schtasks.exe");
+  try {
+    return await runWindowsTool(schtasks, args);
+  } catch (cause) {
+    if (!schtasksMayNeedRegisteredName(args)) throw cause;
+    const listed = await runWindowsTool(windowsPowerShellPath(process.env), [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      LIST_SCHEDULED_TASKS_SCRIPT,
+    ]).catch(() => undefined);
+    const registeredArgs = schtasksArgsForRegisteredName(args, listed?.stdout ?? "");
+    if (registeredArgs === undefined) throw cause;
+    return await runWindowsTool(schtasks, registeredArgs);
+  }
+}
 
 /**
  * Registering replaces the task, so one the CLI disabled to keep the service stopped is
@@ -163,19 +183,16 @@ export async function registerServiceTask(
   taskName: string,
   schtasks: (...args: ReadonlyArray<string>) => Promise<{ readonly stdout: string }> = runSchtasks,
 ): Promise<void> {
-  const register = (xmlPath: string) => schtasks("/Create", "/XML", xmlPath, "/TN", taskName, "/F");
   const registered = await schtasks("/Query", "/TN", taskName, "/XML");
-  if (!serviceTaskIsDisabled(registered.stdout)) {
-    await register(unitPath);
-    return;
-  }
-  const disabledPath = `${unitPath}.${process.pid}.disabled`;
+  const unit = decodeServiceUnit(await NodeFSP.readFile(unitPath));
+  const task = serviceTaskIsDisabled(registered.stdout) ? disabledServiceTask(unit) : unit;
+  // Always a copy: an older launcher may have saved the unit as UTF-8, which schtasks misreads.
+  const taskPath = `${unitPath}.${process.pid}.register`;
   try {
-    const unit = decodeServiceUnit(await NodeFSP.readFile(unitPath));
-    await NodeFSP.writeFile(disabledPath, encodeServiceTask(disabledServiceTask(unit)));
-    await register(disabledPath);
+    await NodeFSP.writeFile(taskPath, encodeServiceTask(task));
+    await schtasks("/Create", "/XML", taskPath, "/TN", taskName, "/F");
   } finally {
-    await NodeFSP.rm(disabledPath, { force: true });
+    await NodeFSP.rm(taskPath, { force: true });
   }
 }
 
@@ -448,8 +465,6 @@ async function copyDatabaseFile(
   await fallback(source, destination, signal);
 }
 
-const moorageDatabaseFiles = { copy: copyDatabaseFile, syncFile, syncDirectory };
-
 const GIB = 1024 ** 3;
 const COPY_CHUNK_BYTES = 4 * 1024 ** 2;
 // Cloned backups still need headroom for trial writes and migrations to diverge.
@@ -457,6 +472,8 @@ const CLONED_BACKUP_MIN_HEADROOM_BYTES = GIB;
 const CLONED_BACKUP_HEADROOM_FRACTION = 0.1;
 // A btrfs reflink was measured to add about 110 bytes of metadata per extent of the source file.
 const REFLINK_METADATA_BYTES_PER_EXTENT = 144;
+// The smallest btrfs block, so a file never has more extents than this many bytes each.
+const MIN_EXTENT_BYTES = 4096;
 // While the online backup holds its snapshot, the live WAL and its copy can each reach the server's 128 MiB gate.
 const ONLINE_BACKUP_WAL_HEADROOM_BYTES = 2 * 128 * 1024 ** 2;
 
@@ -575,13 +592,14 @@ async function readBtrfsMetadataFreeBytes(directory: string): Promise<number | u
   return undefined;
 }
 
-/** Undefined when filefrag is missing or fails: a size-based guess would refuse updates that fit. */
+/** Undefined when filefrag is missing, fails or is aborted: a size-based guess would refuse updates that fit. */
 export async function countExtents(
   file: string,
   command = "filefrag",
+  signal?: AbortSignal,
 ): Promise<number | undefined> {
   const output = await new Promise<string | undefined>((resolve) => {
-    NodeChildProcess.execFile(command, [file], (error, stdout) =>
+    NodeChildProcess.execFile(command, [file], { signal }, (error, stdout) =>
       resolve(error === null ? stdout : undefined),
     );
   });
@@ -592,15 +610,23 @@ export async function countExtents(
 async function readCloneMetadataSpace(
   dbPath: string,
   backupRoot: string,
+  signal?: AbortSignal,
 ): Promise<{ readonly free: number; readonly needed: number } | undefined> {
   const free = await readBtrfsMetadataFreeBytes(backupRoot);
   if (free === undefined) return undefined;
+  const maxExtents = (await statDatabaseFiles(dbPath)).reduce(
+    (total, file) => total + Math.ceil(file.size / MIN_EXTENT_BYTES),
+    0,
+  );
+  const maxNeeded = maxExtents * REFLINK_METADATA_BYTES_PER_EXTENT;
+  // Counting reads every extent's metadata, which on a fragmented file and a slow disk can outlast the request.
+  if (free >= maxNeeded) return { free, needed: maxNeeded };
   const resolved = await NodeFSP.realpath(dbPath);
   let extents = 0;
   for (const suffix of DB_FILE_SUFFIXES) {
     const file = `${resolved}${suffix}`;
     if (suffix !== "" && !(await pathExists(file))) continue;
-    const count = await countExtents(file);
+    const count = await countExtents(file, "filefrag", signal);
     if (count === undefined) return undefined;
     extents += count;
   }
@@ -615,18 +641,19 @@ export interface BackupSpaceProbe {
   readonly readCloneMetadataSpace: (
     dbPath: string,
     backupRoot: string,
+    signal?: AbortSignal,
   ) => Promise<{ readonly free: number; readonly needed: number } | undefined>;
 }
 
 const filesystemBackupSpaceProbe: BackupSpaceProbe = {
   readFreeBytes: async (directory) => {
     const stats = await NodeFSP.statfs(directory);
-    return stats.bavail * stats.bsize;
+    return stats.bavail * fileSystemBlockSize(stats);
   },
   canClone: backupCanClone,
   cloneBlocksReads,
-  readCloneMetadataSpace: (dbPath, backupRoot) =>
-    readCloneMetadataSpace(dbPath, backupRoot).catch(() => undefined),
+  readCloneMetadataSpace: (dbPath, backupRoot, signal) =>
+    readCloneMetadataSpace(dbPath, backupRoot, signal).catch(() => undefined),
 };
 
 // A new update request means the previous server got through startup. A local install can
@@ -663,6 +690,7 @@ export async function databaseBackupBlocker(
   baseDir: string,
   dbPath: string,
   probe: Partial<BackupSpaceProbe> = {},
+  signal?: AbortSignal,
 ): Promise<string | undefined> {
   const { readFreeBytes, canClone, readCloneMetadataSpace } = {
     ...filesystemBackupSpaceProbe,
@@ -675,8 +703,12 @@ export async function databaseBackupBlocker(
   const [files, free, metadata] = await Promise.all([
     statDatabaseFiles(dbPath),
     readFreeBytes(backupRoot),
-    readCloneMetadataSpace(dbPath, backupRoot),
+    readCloneMetadataSpace(dbPath, backupRoot, signal),
   ]);
+  // Unlike a missing filefrag, a retry can finish: the aborted count leaves extents it read in the page cache.
+  if (metadata === undefined && signal?.aborted) {
+    return "Checking that the database backup fits took too long. The server was not stopped. Retry the update.";
+  }
   const size = files.reduce((total, file) => total + file.size, 0);
   const gb = (bytes: number) => (bytes / GIB).toFixed(1);
   // Only a reflink copies every extent reference; a full copy writes few, large extents.
@@ -1061,6 +1093,36 @@ async function applyStagedWal(staged: string): Promise<void> {
   }
 }
 
+const allocatedBytes = ({ size, blocks }: NodeFS.Stats) => Math.min(size, blocks * 512);
+
+function isOutOfSpace(error: unknown): boolean {
+  const { code, errcode } = error as { readonly code?: unknown; readonly errcode?: unknown };
+  // SQLite reports a full disk as SQLITE_FULL; extended codes keep the primary code in the low byte.
+  return (
+    code === "ENOSPC" ||
+    code === "EDQUOT" ||
+    (typeof errcode === "number" && (errcode & 0xff) === 13)
+  );
+}
+
+// Each retry would otherwise fill the disk before failing. Allocated sizes are a lower bound, so
+// this does not refuse a copy that fits on a filesystem that compresses.
+async function assertRoomToRestore(
+  mainBackup: string,
+  mainTarget: string,
+  reclaimed = 0,
+): Promise<void> {
+  const { canClone, readFreeBytes } = filesystemBackupSpaceProbe;
+  const directory = NodePath.dirname(mainTarget);
+  const files = await statDatabaseFiles(mainBackup);
+  const needed = files.reduce((total, file) => total + allocatedBytes(file), 0) - reclaimed;
+  const free = await readFreeBytes(directory);
+  if (free >= needed || (await canClone(mainBackup, directory).catch(() => true))) return;
+  throw Object.assign(new Error(`${needed} bytes needed, ${free} bytes available`), {
+    code: "ENOSPC",
+  });
+}
+
 // Copying over files another process holds lets it write stale pages into the restore. Under
 // SQLite's lock no such process exists, so copy in place. Otherwise rename new files into place:
 // the holder keeps the old inodes, and SQLite skips its close-time checkpoint and WAL delete
@@ -1104,6 +1166,12 @@ async function restoreDatabaseBackup(
     };
     try {
       await removeSidecars();
+      const replaced = await NodeFSP.stat(mainTarget).catch(() => undefined);
+      await assertRoomToRestore(
+        mainBackup,
+        mainTarget,
+        replaced === undefined ? 0 : allocatedBytes(replaced),
+      );
       if (lock === undefined) {
         // SQLite could not take a lock (not a database, a full disk), and nothing shows another
         // process: copy in place as before. The rename below needs room for a second copy.
@@ -1127,6 +1195,7 @@ async function restoreDatabaseBackup(
     return;
   }
 
+  await assertRoomToRestore(mainBackup, mainTarget);
   // Match the live file's mode and btrfs No_COW flag, which a copy in place keeps.
   const { mode } = await NodeFSP.stat(mainTarget);
   await NodeFSP.writeFile(staged, "", { flag: "wx", mode: mode & 0o777 });
@@ -1168,7 +1237,8 @@ async function discardDatabaseBackup(
     NodeFSP.rm(stagingDir, { recursive: true, force: true }),
 ): Promise<void> {
   const backupDir = databaseBackupDir(baseDir, updateId);
-  await MoorageDatabases.discardCompanionDatabases(backupDir);
+  for (const id of await MoorageDatabases.companionBackupIds(backupDir))
+    await discardDatabaseBackup(baseDir, id, removeStaging);
   const stagingDir = `${backupDir}.staging`;
   // Recovery trusts the published directory as a complete snapshot while the update is pending.
   if (await pathExists(backupDir)) {
@@ -1710,8 +1780,13 @@ export class Launcher {
   async #deferForDiskSpace(retry: () => Promise<void>): Promise<boolean> {
     const reason = await this.#serviceStartDiskSpaceBlocker();
     if (reason === undefined) return false;
-    // A stop during the probe must not arm a retry that outlives it.
-    if (this.#stopRequested) return true;
+    this.#waitForDiskSpace(reason, retry);
+    return true;
+  }
+
+  #waitForDiskSpace(reason: string, retry: () => Promise<void>): void {
+    // A stop during the probe or the restore must not arm a retry that outlives it.
+    if (this.#stopRequested) return;
     this.#clearTimer();
     this.#releaseServing();
     this.#log(`[service-launcher] ${reason} Waiting for free space before retrying.\n`);
@@ -1726,7 +1801,6 @@ export class Launcher {
         }),
       DISK_SPACE_RETRY_MS,
     );
-    return true;
   }
 
   async #selectState(next: ServiceState, requestedAt?: number): Promise<void> {
@@ -1832,11 +1906,11 @@ export class Launcher {
     if (await this.#deferForDiskSpace(() => this.#startTrial(pending))) return;
     try {
       await backupDatabaseOnce(this.#baseDir, pending, this.#stopSignal.signal);
-      await MoorageDatabases.backupCompanionDatabases(
-        pending.dbPath,
+      await MoorageDatabases.saveCompanions(
         databaseBackupDir(this.#baseDir, pending.id),
-        moorageDatabaseFiles,
-        this.#stopSignal.signal,
+        pending,
+        (companion) => backupDatabaseOnce(this.#baseDir, companion, this.#stopSignal.signal),
+        syncDirectory,
       );
     } catch (error) {
       // A stop aborts the copy and leaves the update pending for the next start.
@@ -2000,6 +2074,9 @@ export class Launcher {
       this.#baseDir,
       message.dbPath,
       this.#backupSpaceProbe,
+      AbortSignal.timeout(
+        Math.max(0, Math.ceil(UPDATE_SELECTION_BUDGET_MS - (performance.now() - receivedAt))),
+      ),
     ).catch(
       (error: unknown) =>
         `Could not check that the database backup fits before updating: ${error instanceof Error ? error.message : String(error)}. The server was not stopped.`,
@@ -2242,7 +2319,7 @@ export class Launcher {
   async #retainDatabaseBackup(updateId: string, reason: string): Promise<void> {
     const backupDir = databaseBackupDir(this.#baseDir, updateId);
     const retained = `${backupDir}.retained`;
-    await MoorageDatabases.retainCompanionDatabases(backupDir);
+    await MoorageDatabases.retainCompanions(backupDir);
     try {
       await NodeFSP.rename(backupDir, retained);
     } catch (error) {
@@ -2270,14 +2347,30 @@ export class Launcher {
     await stagedRestorePath(pending)
       .then(removeStagedRestore)
       .catch(() => undefined);
-    if (await this.#deferForDiskSpace(() => this.#returnToPrevious(pending, status, reason)))
+    const backupDir = databaseBackupDir(this.#baseDir, pending.id);
+    for (const companion of await MoorageDatabases.savedCompanions(backupDir, pending))
+      await stagedRestorePath(companion)
+        .then(removeStagedRestore)
+        .catch(() => undefined);
+    const retry = () => this.#returnToPrevious(pending, status, reason);
+    if (await this.#deferForDiskSpace(retry)) return;
+    try {
+      await restoreDatabaseBackup(this.#baseDir, pending);
+      await MoorageDatabases.restoreCompanions(
+        backupDir,
+        pending,
+        // Like the restore itself, this goes on when the launcher is asked to stop.
+        (companion) => backupDatabaseOnce(this.#baseDir, companion, new AbortController().signal),
+        (companion) => restoreDatabaseBackup(this.#baseDir, companion),
+      );
+    } catch (error) {
+      if (!isOutOfSpace(error)) throw error;
+      this.#waitForDiskSpace(
+        `No room to restore the database after a failed update: ${error instanceof Error ? error.message : String(error)}.`,
+        retry,
+      );
       return;
-    await restoreDatabaseBackup(this.#baseDir, pending);
-    await MoorageDatabases.restoreCompanionDatabases(
-      pending.dbPath,
-      databaseBackupDir(this.#baseDir, pending.id),
-      moorageDatabaseFiles,
-    );
+    }
     const outcome = terminalUpdate({ pending, status, reason });
     const next: ServiceState = {
       ...this.#state,
@@ -2376,10 +2469,7 @@ export async function main(options: LauncherOptions = {}): Promise<void> {
     // lets the next repeating trigger start the service again.
     if (windows && options.serviceUnit !== undefined) {
       const taskName = serviceTaskName(process.env.USERDOMAIN ?? "", process.env.USERNAME ?? "");
-      NodeChildProcess.spawnSync(SCHTASKS(), ["/End", "/TN", taskName], {
-        stdio: "ignore",
-        windowsHide: true,
-      });
+      await runSchtasks("/End", "/TN", taskName).catch(() => undefined);
     }
     throw cause;
   } finally {

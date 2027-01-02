@@ -1,3 +1,4 @@
+import { readProjectOfFolder } from "~/moorage/products/scope";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -57,6 +58,10 @@ interface ComposerSelectionInput {
     SetStateAction<Record<string, boolean>>
   >;
   readonly scheduleComposerFocus: () => void;
+}
+
+export function rememberedModelOptions(instanceId: ProviderInstanceId, model: string) {
+  return useComposerDraftStore.getState().stickyOptionsByModelByProvider[instanceId]?.[model];
 }
 
 /**
@@ -199,8 +204,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       if (options?.focusComposer !== false) scheduleComposerFocus();
       return;
     }
-    const rememberedOptions =
-      useComposerDraftStore.getState().stickyOptionsByModelByProvider[instanceId]?.[resolvedModel];
+    const rememberedOptions = rememberedModelOptions(instanceId, resolvedModel);
     const threadSelection = activeThread.modelSelection;
     // This pick replaces the stored options, so the thread's own model carries them over.
     const pickOptions =
@@ -219,6 +223,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       createModelSelection(instanceId, resolvedModel, pickOptions),
       entry?.driver,
       entry?.models.find((candidate) => candidate.slug === resolvedModel)?.capabilities,
+      shownSelection,
     );
     const modelChangeBlockReason = getStartedThreadModelChangeBlockReason(
       {
@@ -265,6 +270,11 @@ export function useComposerSelection(input: ComposerSelectionInput) {
           newWorktreesStartFromOrigin: activeProjectSettings.settings.newWorktreesStartFromOrigin,
         }),
         ...(mode === "worktree" && draftThread?.worktreePath ? { worktreePath: null } : {}),
+        // Moorage Next: leaving another thread's folder leaves its branch too, which may exist only
+        // there. Both ways out then start from the project's default branch.
+        ...(draftThread?.worktreePath && readProjectOfFolder(draftThread) !== undefined
+          ? { worktreePath: null, branch: null }
+          : {}),
       });
     }
     scheduleComposerFocus();

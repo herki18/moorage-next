@@ -9,6 +9,10 @@ export const RUST_BUILDS_VARIABLE = "MOORAGE_RUST_BUILDS";
 export const temporaryVariables = (platform: NodeJS.Platform): ReadonlyArray<string> =>
   platform === "win32" ? ["TEMP", "TMP", "TMPDIR"] : ["TMPDIR"];
 
+/** What a thread's commands get for themselves when one process, never on Windows, serves several. */
+export const isThreadFolderVariable = (name: string): boolean =>
+  temporaryVariables("linux").includes(name);
+
 interface AgentVariables {
   readonly platform: NodeJS.Platform;
   /** For agents that serve several threads, or don't say which one they serve. */

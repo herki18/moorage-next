@@ -52,9 +52,13 @@ export function useProjectCloneBanner(activeProjectRef: ScopedProjectRef | null)
   };
   const runProjectCloneActionStable = useStableCallback(runProjectCloneAction);
   const activeProjectFileCopy = useProjectFileCopy(activeProjectRef);
-  const projectCloneSendBlockReason =
-    activeProjectClone?.phase === "running"
-      ? gt`Cloning repository`
+  const projectCloning = activeProjectClone?.phase === "running";
+  // A send that makes a worktree waits on the server until the code is there; any other cannot.
+  const projectCloneSendBlockReason = (worktreeSend: boolean) =>
+    projectCloning
+      ? worktreeSend
+        ? null
+        : gt`Cloning repository`
       : activeProjectClone !== null && activeProjectClone.phase !== "done"
         ? gt`Repository not cloned`
         : activeProjectFileCopy?.phase === "copying"
@@ -132,5 +136,6 @@ export function useProjectCloneBanner(activeProjectRef: ScopedProjectRef | null)
   return {
     projectCloneBannerItem,
     projectCloneSendBlockReason,
+    projectCloning,
   };
 }

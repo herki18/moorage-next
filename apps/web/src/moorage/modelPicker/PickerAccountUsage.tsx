@@ -15,7 +15,7 @@ import { remainingPercent, usageLimitDisplayPercent } from "@t3tools/shared/usag
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { T, useGT, useMessages } from "gt-react";
 import { CheckIcon } from "lucide-react";
-import { Fragment, useState } from "react";
+import { Fragment } from "react";
 
 import { AccountSummary } from "../../components/chat/ComposerUsageLimits";
 import { providerClients } from "../../components/settings/providerDriverMeta";
@@ -25,6 +25,7 @@ import {
   readUsagePagePreferences,
   saveUsagePagePreferences,
 } from "../../components/usage/usagePagePreferences";
+import { useNowMinute } from "../../hooks/useNowMinute";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -37,13 +38,13 @@ export interface PickerAccountUsage {
   readonly now: number;
 }
 
-/** The picker's numbers as of opening it, like the Usage page's at load. */
+/** Follows the clock: the picker can be prepared long before it opens. */
 export function usePickerAccountUsage(
   environmentId: EnvironmentId | null,
   entries: ReadonlyArray<ProviderInstanceEntry>,
 ): PickerAccountUsage {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
-  const [now] = useState(() => Date.now());
+  const now = Date.parse(`${useNowMinute()}:00Z`);
   const byInstance = new Map<ProviderInstanceId, AccountUsage>();
   if (environmentId) {
     const read = accountUsageReader({ presentations, environmentId, now });
@@ -378,6 +379,36 @@ export function ModelRowUsage(props: {
     <span className="shrink-0 text-xs text-muted-foreground">
       {(shared ? shortName(props.usage, window) : null) ?? window.label}{" "}
       <span className={cn("tabular-nums", LEVEL_TEXT[usage.level])}>{share(window, false)}</span>
+    </span>
+  );
+}
+
+/**
+ * What's left of the limit that stops a model first, or when it can go on, shorter on a narrow
+ * screen. For one model's usage.
+ */
+export function AccountRoom({
+  usage,
+  now,
+}: {
+  readonly usage: AccountUsage;
+  readonly now: number;
+}) {
+  const share = useShare();
+  const shortName = useShortLimitName();
+  const outTill = useOutTill();
+  const window = usage.tightest;
+  if (!window) return null;
+  const out = outTill(usage, now);
+  const limit = shortName(usage, window) ?? window.label;
+  return (
+    <span className={cn("shrink-0 text-xs tabular-nums", LEVEL_TEXT[usage.level])}>
+      {out ?? (
+        <>
+          {limit} <span className="max-sm:hidden">{share(window, true)}</span>
+          <span className="sm:hidden">{share(window, false)}</span>
+        </>
+      )}
     </span>
   );
 }

@@ -1,10 +1,9 @@
+import { releaseUrlIn } from "@t3tools/client-runtime/moorage-releases";
 import {
   AuthEnvironmentMaintainScope,
   sessionGrantsScope,
   type AuthSessionState,
 } from "@t3tools/contracts/auth";
-import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts/environment";
-import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   CLI_RELEASES_PAGE_URL,
   cliReleaseChannelOf,
@@ -20,30 +19,6 @@ export function canMaintainEnvironment(session: AuthSessionState | null, connect
     connected &&
     session?.authenticated === true &&
     sessionGrantsScope(session, AuthEnvironmentMaintainScope)
-  );
-}
-
-export function supportsEnvironmentUpdate(
-  capabilities: Pick<ExecutionEnvironmentCapabilities, "serverSelfUpdate" | "desktopAppUpdate">,
-) {
-  return (
-    capabilities.serverSelfUpdate !== undefined &&
-    (capabilities.serverSelfUpdate !== "desktop-managed" || capabilities.desktopAppUpdate === true)
-  );
-}
-
-export function canUpdateEnvironmentProvider(provider: ServerProvider) {
-  const compatibility = provider.compatibilityAdvisory?.latestVersionStatus;
-  return (
-    provider.installed &&
-    provider.availability !== "unavailable" &&
-    provider.versionAdvisory?.status === "behind_latest" &&
-    provider.versionAdvisory.canUpdate &&
-    provider.versionAdvisory.latestVersion !== null &&
-    compatibility !== "broken" &&
-    compatibility !== "unsupported" &&
-    provider.updateState?.status !== "running" &&
-    provider.updateState?.status !== "queued"
   );
 }
 
@@ -66,11 +41,19 @@ async function fetchReleases(url: string, accept: string, signal: AbortSignal) {
   return response;
 }
 
-export async function findEnvironmentUpdate(currentVersion: string, signal: AbortSignal) {
+/** `repository` is the server's own (`releaseRepositoryOf`); T3 Code's when left out. */
+export async function findEnvironmentUpdate(
+  currentVersion: string,
+  signal: AbortSignal,
+  repository?: string,
+) {
   const channel = cliReleaseChannelOf(currentVersion);
+  const urlOf = (url: string) => (repository === undefined ? url : releaseUrlIn(repository, url));
   // Public release pages avoid the anonymous API quota shared by devices on the same network.
   const response = await fetchReleases(
-    channel === "stable" ? `${CLI_RELEASES_PAGE_URL}/latest` : `${CLI_RELEASES_PAGE_URL}.atom`,
+    urlOf(
+      channel === "stable" ? `${CLI_RELEASES_PAGE_URL}/latest` : `${CLI_RELEASES_PAGE_URL}.atom`,
+    ),
     channel === "stable" ? "application/json" : "application/atom+xml",
     signal,
   );
@@ -88,7 +71,7 @@ export async function findEnvironmentUpdate(currentVersion: string, signal: Abor
   // The feed only includes ten releases, so later nightlies can displace a published preview.
   for (let page = 1; version === undefined; page++) {
     const response = await fetchReleases(
-      cliReleaseIndexPageUrl(page),
+      urlOf(cliReleaseIndexPageUrl(page)),
       "application/vnd.github+json",
       signal,
     );

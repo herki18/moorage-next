@@ -70,7 +70,12 @@ import {
 } from "./lookThrough.ts";
 import { programsUsing } from "./openFiles.ts";
 import { readAsides, readDamagedNotes, reasonOf, type Removal } from "./removalNotes.ts";
-import { readStorageThreads, type StorageThread } from "./storageThreads.ts";
+import {
+  readStorageThreads,
+  readTheseThreads,
+  readThreadIds,
+  type StorageThread,
+} from "./storageThreads.ts";
 
 const DAY_MS = 86_400_000;
 /** How long a size counts, while somebody looks. */
@@ -105,11 +110,18 @@ const decodeMeasured = Schema.decodeEffect(MeasuredFile);
 const encodeMeasured = Schema.encodeEffect(MeasuredFile);
 
 /**
- * Whether anything goes: on the page, by a call, or by itself. Off for this release, and the only
- * place for it: the page is told with each folder. What an earlier version began still ends well.
+ * Whether anything goes on the page or by a call. Off for this release, and the only place for it:
+ * the page is told with each folder. What an earlier version began still ends well.
  */
 export const CanRemove = Context.Reference<boolean>("t3/moorage/storage/CanRemove", {
   defaultValue: () => false,
+});
+/**
+ * Whether temporary files of finished threads go by themselves, the one thing that does. It says
+ * nothing about removing them on the page.
+ */
+const ClearsTemporaryFiles = Context.Reference<boolean>("t3/moorage/storage/ClearsTemporaryFiles", {
+  defaultValue: () => true,
 });
 
 interface Page {
@@ -129,7 +141,7 @@ export class Storage extends Context.Service<
     readonly ask: (input: StorageAskInput) => Effect.Effect<StorageAnswer, StorageError>;
     readonly remove: (input: StorageRemoveInput) => Effect.Effect<void, StorageError>;
     readonly setFolder: (input: StorageSetFolderInput) => Effect.Effect<void, StorageError>;
-    /** Clears temporary files of threads that are finished for long enough. */
+    /** Clears temporary files of threads that are finished for long enough. Only on Linux. */
     readonly clearTemporaryFiles: Effect.Effect<void>;
   }
 >()("t3/moorage/storage/Storage") {}
@@ -218,7 +230,7 @@ export const make = Effect.gen(function* () {
   const diskClock = yield* AgentFolder.DiskClock;
   const isOn = yield* CanRemove;
   // It relies on seeing which programs use a folder, and was only tried here.
-  const clearsItself = isOn && platform === "linux";
+  const clearsItself = (yield* ClearsTemporaryFiles) && platform === "linux";
   const layerScope = yield* Effect.scope;
   const context = yield* Effect.context<
     | AgentFolder.AgentFolder
@@ -405,7 +417,7 @@ export const make = Effect.gen(function* () {
               },
         couldNotMeasure: size === undefined && failing.has(one.path),
         stays:
-          !isOn || one.kind !== "temporary" || size === undefined
+          !clearsItself || one.kind !== "temporary" || size === undefined
             ? null
             : size.repositoryCount > 0
               ? "repository"
@@ -825,7 +837,7 @@ export const make = Effect.gen(function* () {
         .access(folder, { writable: true })
         .pipe(Effect.mapError(() => refuse("not-writable")));
     }
-    yield* settings.updateSettings({ agentFolder: text });
+    yield* agentFolder.choose(text);
     yield* Queue.offer(wake, undefined);
     yield* announce;
   }, mapFailure);
@@ -846,20 +858,20 @@ export const make = Effect.gen(function* () {
       }
     }
     if (folders.length === 0) return;
-    const byName = Map.groupBy(yield* readStorageThreads(current), ({ id }) =>
-      agentFolder.nameOf(id),
-    );
-    // Reading every thread again for each of many folders would take minutes.
-    const readAgain = yield* Effect.cachedWithTTL(
-      readStorageThreads(current).pipe(
-        Effect.map((threads) => new Map(threads.map((thread) => [thread.id, thread]))),
-      ),
-      "5 seconds",
-    );
+    const names = new Map<string, string>();
+    const nameOf = (id: string) => {
+      const name = names.get(id) ?? agentFolder.nameOf(id);
+      names.set(id, name);
+      return name;
+    };
+    const byName = Map.groupBy(yield* readStorageThreads(current), ({ id }) => nameOf(id));
     const now = yield* Clock.currentTimeMillis;
     const isDue = (threads: ReadonlyArray<StorageThread>) =>
       threads.length > 0 &&
-      threads.every(({ finishedAt }) => finishedAt !== null && now - finishedAt >= days * DAY_MS);
+      threads.every(
+        ({ finishedAt, mayGoOn }) =>
+          !mayGoOn && finishedAt !== null && now - finishedAt >= days * DAY_MS,
+      );
     const threadsOf = (folder: string) => byName.get(path.basename(folder)) ?? [];
     /** The database can be old or a copy, so the files themselves have to say that they are done with. */
     const passOver = (folder: string, why: string) => {
@@ -868,6 +880,21 @@ export const make = Effect.gen(function* () {
         Effect.as(false),
       );
     };
+    /**
+     * Whether everything the decision rests on is as it was when it was made. Only these threads are
+     * read: all of them again for each of many folders would take minutes.
+     */
+    const isUnchanged = Effect.fnUntraced(function* (folder: string) {
+      const latest = yield* settings.getSettings;
+      if (latest.temporaryFilesAfterDays !== days) return false;
+      const threads = threadsOf(folder);
+      const sharing = (yield* readThreadIds).filter((id) => nameOf(id) === path.basename(folder));
+      if (sharing.length !== threads.length) return false;
+      const ids = threads.map(({ id }) => id);
+      if (!isSame(yield* readTheseThreads(ids, latest), threads)) return false;
+      const all = threads.flatMap(({ id, above }) => [id, ...above]);
+      return Option.isNone(yield* Effect.findFirst(all, checks.isThreadBusy));
+    });
     const due = folders.filter((folder) => isDue(threadsOf(folder)));
     if (due.length === 0) return;
     let cleared = 0;
@@ -877,11 +904,8 @@ export const make = Effect.gen(function* () {
         .withThreadFolder(
           name,
           Effect.gen(function* () {
-            // A thread can have been opened again since they were read.
-            const threads = threadsOf(folder);
-            const fresh = yield* readAgain;
-            if (!isDue(threads.flatMap(({ id }) => fresh.get(id) ?? []))) return false;
-            if (yield* isThreadBusy(threads)) return false;
+            // Those before it can have taken minutes.
+            if (!(yield* isUnchanged(folder))) return false;
             if (!(yield* agentFolder.isOwn(folder)))
               return yield* passOver(folder, "it is not known who made them");
             const inside = yield* inspect(folder, []);
@@ -889,17 +913,19 @@ export const make = Effect.gen(function* () {
               return yield* passOver(folder, "there is a repository among them");
             if (!inside.isWhole) return yield* passOver(folder, "not all of them can be read");
             if (inside.readOnly.length > 0)
-              return yield* passOver(folder, "they are in a folder that can't be changed");
+              return yield* passOver(folder, "some are write-protected or another user's");
             const time = yield* diskClock(path.dirname(folder));
             // Also false for a time in the future.
             if (time === null || !(inside.newest <= time - days * DAY_MS)) return false;
             const programs = yield* programsUsing([folder], { looksAtVariables: true });
             if (programs === null || programs.get(folder)!.size > 0) return false;
+            // Looking through it can have taken long as well.
+            if (!(yield* isUnchanged(folder))) return false;
             yield* withRemoval(folder, null, (removal) =>
               removeLookedAt(
                 removal,
                 { known: [], seen: inside, builds: [] },
-                { looksAtVariables: true },
+                { looksAtVariables: true, isStillWanted: isUnchanged(folder) },
               ),
             );
             return true;

@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
-import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { MessageSquarePlusIcon } from "lucide-react";
 import { useState } from "react";
@@ -13,20 +13,29 @@ import {
 import { useCommandPaletteThreadItems } from "~/components/CommandPaletteThreadItems";
 import { toastManager } from "~/components/ui/toast";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
-import type { ArtifactAt } from "../kinds";
+import { resolveThreadActionProjectRef } from "~/lib/chatThreadActions";
+import { type OpenThread, projectToStart, startThreadIn } from "../../products/firstStart";
+import { contextInScope, useProjectScope } from "../../products/scope";
+import { isSendable, type ArtifactAt } from "../kinds";
 import { ArtifactDialog } from "./ArtifactDialog";
 import { sendArtifact } from "./pendingArtifacts";
 
 /** Asks for a thread, then opens it with the artifact in its message box. It sends nothing. */
 export function SendToThread({
   sent: { environmentId, artifact },
+  words,
   onClose,
 }: {
   readonly sent: ArtifactAt;
+  /** Written into the message beside it, such as the comments on it. */
+  readonly words?: string | undefined;
   readonly onClose: () => void;
 }) {
   const { number, title } = artifact;
-  const sent = { environmentId, number, title };
+  const send = (target: string) => {
+    if (isSendable(artifact)) sendArtifact(target, { environmentId, number, title });
+    if (words !== undefined) sendArtifact(target, { words });
+  };
   const [query, setQuery] = useState("");
   const { threadItems } = useCommandPaletteThreadItems({
     activeThread: null,
@@ -34,8 +43,16 @@ export function SendToThread({
   });
   const { activeThread, activeDraftThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
-  const here = activeThread ?? activeDraftThread;
-  const projectRef = here ? scopeProjectRef(here.environmentId, here.projectId) : defaultProjectRef;
+  const scope = useProjectScope();
+  const project = projectToStart(scope, activeThread ?? activeDraftThread);
+  const projectRef = resolveThreadActionProjectRef(
+    contextInScope(scope, {
+      activeThread: activeThread ?? undefined,
+      activeDraftThread,
+      defaultProjectRef,
+      handleNewThread,
+    }),
+  );
 
   const usedAt = ({ threadSearch }: CommandPaletteActionItem) =>
     threadSearch ? threadRecentUse(threadSearch) : 0;
@@ -43,7 +60,7 @@ export function SendToThread({
   const threads = recent.map((item): CommandPaletteActionItem => ({
     ...item,
     run: async () => {
-      if (item.threadRef) sendArtifact(scopedThreadKey(item.threadRef), sent);
+      if (item.threadRef) send(scopedThreadKey(item.threadRef));
       await item.run();
     },
   }));
@@ -54,9 +71,15 @@ export function SendToThread({
     title: "New thread",
     icon: <MessageSquarePlusIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
-      const draft = projectRef && (await handleNewThread(projectRef));
-      if (draft) sendArtifact(draft.draftId, sent);
-      else toastManager.add({ type: "error", title: "Could not start a new thread" });
+      const start: OpenThread = async (ref, options) => {
+        const draft = await handleNewThread(ref, options);
+        if (draft) send(draft.draftId);
+        else toastManager.add({ type: "error", title: "Could not start a new thread" });
+      };
+      // A Project whose code is on no computer yet gets it first, as any new thread there does.
+      if (project) return startThreadIn(project, null, start);
+      if (projectRef) return void (await start(projectRef));
+      toastManager.add({ type: "error", title: "Choose a project first" });
     },
   };
   const groups = filterCommandPaletteGroups({

@@ -3,7 +3,7 @@ import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import type { McpProviderSessionMoorageSkills } from "@t3tools/provider-core/server/mcpSession";
-import { managedSkillsText } from "@t3tools/provider-core/server/moorageInstructions";
+import { serverText } from "@t3tools/provider-core/server/moorageInstructions";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -84,11 +84,13 @@ export const make = Effect.fnUntraced(function* (options: {
         ...(workspace?.folders ?? []).map(({ path }) => path),
       ]);
       const set = found?.set.skills ?? [];
-      const skills = set.map(({ name, description, mode, effectiveRev }) => ({
+      const skills = set.map(({ name, description, mode, scope, effectiveRev, replacesOwn }) => ({
         name,
         description,
         mode,
+        scope: scope.kind,
         rev: effectiveRev,
+        ...(replacesOwn === true ? { replacesOwn } : {}),
       }));
       const prepared = yield* materializer.value.prepare({
         skills: set,
@@ -142,6 +144,19 @@ export const make = Effect.fnUntraced(function* (options: {
     });
     return text === message.text ? message : { ...message, text };
   };
+  const withSkillsText = (runtimePolicy: RuntimePolicy, text: string): RuntimePolicy =>
+    text === ""
+      ? runtimePolicy
+      : {
+          ...runtimePolicy,
+          productInstructions: [
+            ...(runtimePolicy.productInstructions ?? []),
+            // Its own subagents work with the same skills.
+            serverText("managed_skills", text, text),
+          ],
+        };
+  const listOf = (skills: Skills | undefined): string =>
+    skills === undefined ? "" : skillsIndex({ ...skills, propose: canPropose, windows });
   /** Only Claude has the managed skills under a name of their own. */
   const pluginOf = (runtime: Runtime, inUse: Skills | undefined) =>
     runtime.driver === "claudeAgent" ? inUse : undefined;
@@ -198,14 +213,7 @@ export const make = Effect.fnUntraced(function* (options: {
               next ?? { skills: [], ended: held !== undefined && held.length > 0, changed: [] },
               held,
             )
-          : next === undefined
-            ? ""
-            : skillsIndex({
-                ...next,
-                propose: canPropose,
-                toolSearch: runtime.driver === "pi",
-                windows,
-              });
+          : listOf(next);
       const { runtimePolicy, message, inlineContextLength } = input;
       return {
         ...input,
@@ -218,18 +226,19 @@ export const make = Effect.fnUntraced(function* (options: {
                 from: inlineContextLength,
               }),
             }),
-        ...(text === ""
-          ? {}
-          : {
-              runtimePolicy: {
-                ...runtimePolicy,
-                productInstructions: [
-                  ...(runtimePolicy.productInstructions ?? []),
-                  managedSkillsText(text),
-                ],
-              },
-            }),
+        runtimePolicy: withSkillsText(runtimePolicy, text),
       };
+    }),
+
+    /** For a thread that loads: the list its next turn gets, as its session has the skills already. */
+    forThread: Effect.fn("sessionSkills.forThread")(function* (
+      runtime: Runtime,
+      threadId: ThreadId,
+      runtimePolicy: RuntimePolicy,
+    ) {
+      return runtime.driver === "claudeAgent"
+        ? runtimePolicy
+        : withSkillsText(runtimePolicy, listOf(yield* current(threadId)));
     }),
 
     forSteer: Effect.fn("sessionSkills.forSteer")(function* (

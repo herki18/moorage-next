@@ -17,7 +17,7 @@ import type {
   WorkRecord,
   WorkRow,
   WorkTask,
-} from "./moorageSampleWork.ts";
+} from "./moorageWorkShapes.ts";
 
 const HOUR = 60 * 60 * 1000;
 

@@ -1,5 +1,8 @@
 import {
+  type MoorageLocalSkillReadInput,
+  type MoorageLocalSkillsAddInput,
   type MoorageSkillCreateInput,
+  type MoorageSkillFileContentInput,
   type MoorageSkillGetInput,
   type MoorageSkillLifecycleInput,
   type MoorageSkillLinkAddInput,
@@ -13,6 +16,7 @@ import {
   type MoorageSkillResolveInput,
   type MoorageSkillRevisionInput,
   type MoorageSkillSetBindingInput,
+  type MoorageSkillSetReplacesOwnInput,
   type MoorageSkillSetScopeInput,
   type MoorageSkillsForThreadInput,
   type MoorageSkillsListInput,
@@ -26,6 +30,7 @@ import * as Stream from "effect/Stream";
 
 import { keepsProducts } from "../products/home.ts";
 import * as SkillLinks from "./github/SkillLinks.ts";
+import * as LocalSkills from "./LocalSkills.ts";
 import * as SkillStore from "./SkillStore.ts";
 import * as ThreadSkills from "./ThreadSkills.ts";
 
@@ -48,6 +53,7 @@ export const makeSkillRpcHandlers = Effect.gen(function* () {
   const withStore = using(store);
   const withThreads = using(yield* Effect.serviceOption(ThreadSkills.ThreadSkills));
   const withLinks = using(yield* Effect.serviceOption(SkillLinks.SkillLinks));
+  const withLocal = using(yield* Effect.serviceOption(LocalSkills.LocalSkills));
 
   return {
     [WS_METHODS.moorageSkillsList]: (input: MoorageSkillsListInput) =>
@@ -58,16 +64,22 @@ export const makeSkillRpcHandlers = Effect.gen(function* () {
       withStore((service) => service.get(input.name)),
     [WS_METHODS.moorageSkillsRevision]: (input: MoorageSkillRevisionInput) =>
       withStore((service) => service.getRevision(input)),
+    [WS_METHODS.moorageSkillsFile]: ({ digest }: MoorageSkillFileContentInput) =>
+      withStore((service) => Effect.map(service.fileContent(digest), (data) => ({ data }))),
     [WS_METHODS.moorageSkillsCreate]: (input: MoorageSkillCreateInput) =>
       withStore((service) => service.create(input, PERSON)),
     [WS_METHODS.moorageSkillsPublish]: (input: MoorageSkillPublishInput) =>
       withStore((service) => service.publish(input, PERSON)),
+    [WS_METHODS.moorageSkillsEndTrial]: (input: MoorageSkillLifecycleInput) =>
+      withStore((service) => service.endTrial(input, PERSON)),
     [WS_METHODS.moorageSkillsSetBinding]: (input: MoorageSkillSetBindingInput) =>
       withStore((service) => service.setBinding(input, PERSON)),
     [WS_METHODS.moorageSkillsResetBinding]: (input: MoorageSkillResetBindingInput) =>
       withStore((service) => service.resetBinding(input, PERSON)),
     [WS_METHODS.moorageSkillsSetScope]: (input: MoorageSkillSetScopeInput) =>
       withStore((service) => service.setScope(input, PERSON)),
+    [WS_METHODS.moorageSkillsSetReplacesOwn]: (input: MoorageSkillSetReplacesOwnInput) =>
+      withStore((service) => service.setReplacesOwn(input, PERSON)),
     [WS_METHODS.moorageSkillsRetire]: (input: MoorageSkillLifecycleInput) =>
       withStore((service) => service.retire(input, PERSON)),
     [WS_METHODS.moorageSkillsUnretire]: (input: MoorageSkillLifecycleInput) =>
@@ -90,5 +102,10 @@ export const makeSkillRpcHandlers = Effect.gen(function* () {
       withLinks((service) => service.add(input, PERSON)),
     [WS_METHODS.moorageSkillsLinkCheck]: (input: MoorageSkillLinkCheckInput) =>
       withLinks((service) => service.check(input, PERSON)),
+    [WS_METHODS.moorageSkillsLocalList]: () => withLocal((service) => service.list),
+    [WS_METHODS.moorageSkillsLocalRead]: (input: MoorageLocalSkillReadInput) =>
+      withLocal((service) => service.read(input)),
+    [WS_METHODS.moorageSkillsLocalAdd]: (input: MoorageLocalSkillsAddInput) =>
+      withLocal((service) => service.add(input, PERSON)),
   };
 });

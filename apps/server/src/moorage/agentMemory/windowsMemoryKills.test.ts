@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import type { WindowsJobEvent } from "../../process/windowsJob.ts";
+import type { WindowsJobEvent } from "./windowsJobs.ts";
 import * as WindowsMemoryKills from "./windowsMemoryKills.ts";
 
 const GiB = 1024 ** 3;

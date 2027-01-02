@@ -1,104 +1,23 @@
 /* oxlint-disable t3code/no-untranslated-copy -- sample content, as a person would have typed it */
 /**
- * The shapes the Work, Milestone and Goal pages draw, and the made-up items a dev version's
- * examples put on its server (scripts/moorage-next/example-work.ts). The pages read the server's
- * own items, turned into these shapes by moorageWork.ts.
+ * The made-up items a dev version's examples put on its server (scripts/moorage-next/example-work.ts).
+ * Only that script and the takeover of an old browser's Products load them; the types and helpers
+ * that apps use are in moorageWorkShapes.ts.
  */
-import type { MoorageWorkItem, MoorageWorkThreadTie } from "@t3tools/contracts/moorageWork";
-
 import {
   MOORAGE_NEXT_GOALS,
   MOORAGE_NEXT_ITEMS,
   MOORAGE_NEXT_MILESTONES,
 } from "./moorageSampleMoorageNext.ts";
-import { WAYFARER_GOALS, type Goal } from "./moorageSampleGoals.ts";
-import { API_RECORDS, APP_RECORDS, type WorkRecord } from "./moorageSampleRecords.ts";
-
-export type { Goal, GoalCheck, GoalEvent, GoalMeasure, GoalReading } from "./moorageSampleGoals.ts";
-export type {
-  Proof,
-  RequirementLinks,
-  SamplePicture,
-  SpecLine,
-  WorkEvent,
+import { WAYFARER_GOALS } from "./moorageSampleGoals.ts";
+import { API_RECORDS, APP_RECORDS } from "./moorageSampleRecords.ts";
+import type {
+  ProductEntry,
+  ProjectEntry,
+  SampleDetail,
   WorkRecord,
-  WorkTask,
-} from "./moorageSampleRecords.ts";
-
-export interface SampleDetail {
-  readonly purpose: string;
-  readonly problem: string;
-  readonly requirements: ReadonlyArray<string>;
-  readonly acceptance: ReadonlyArray<string>;
-}
-
-export interface WorkRow {
-  readonly number: number;
-  readonly kind: "epic" | "feature" | "story" | "bug";
-  readonly title: string;
-  readonly state:
-    | "proposed"
-    | "accepted"
-    | "in_progress"
-    | "landed"
-    | "on_dev"
-    | "released"
-    | "done"
-    | "rejected";
-  readonly stateLabel: string;
-  readonly area: string;
-  /** p0 is the most urgent. */
-  readonly priority: "p0" | "p1" | "p2" | "p3";
-  /** Null until somebody sizes it. */
-  readonly size: "s" | "m" | "l" | "xl" | null;
-  readonly hoursAgo: number;
-  /** Null until the item is read whole, or while nothing is written. */
-  readonly detail: SampleDetail | null;
-  readonly record: WorkRecord;
-  /** The server's; send it back with a change. */
-  readonly revision?: number;
-  /** Counts every change to it on the server. */
-  readonly touched?: number;
-  /** The whole item as the server keeps it, once it was read. */
-  readonly item?: MoorageWorkItem;
-  /** The threads it is tied to, oldest first. */
-  readonly threads?: ReadonlyArray<MoorageWorkThreadTie>;
-}
-
-export interface Milestone {
-  /** Its number, which no other Goal, Milestone or item has. */
-  readonly key: string;
-  readonly title: string;
-  readonly outcome: string;
-  readonly numbers: ReadonlyArray<number>;
-  readonly status?: "planned" | "active" | "closed";
-  readonly version?: number;
-}
-
-export interface ProjectEntry {
-  readonly slug: string;
-  readonly name: string;
-  readonly monogram: string;
-  readonly product: string;
-  readonly repository: string;
-  readonly branch: string;
-  readonly setup: string;
-  readonly checks: string;
-  readonly items: ReadonlyArray<WorkRow>;
-  readonly milestones: ReadonlyArray<Milestone>;
-  /** The server's; send it back with a change. */
-  readonly revision: number;
-}
-
-export interface ProductEntry {
-  /** Stays the same when the Product is renamed. */
-  readonly slug: string;
-  readonly name: string;
-  readonly areas: ReadonlyArray<string>;
-  readonly projects: ReadonlyArray<ProjectEntry>;
-  readonly goals: ReadonlyArray<Goal>;
-  readonly revision: number;
-}
+  WorkRow,
+} from "./moorageWorkShapes.ts";
 
 /** A Product of the made-up list, which the server's Products are joined to. */
 export interface SampleProduct extends Omit<ProductEntry, "projects" | "revision"> {
@@ -115,26 +34,6 @@ const STATE_LABEL: Record<WorkRow["state"], string> = {
   done: "Done",
   rejected: "Rejected",
 };
-
-const OPEN_STATES: ReadonlySet<WorkRow["state"]> = new Set(["proposed", "accepted", "in_progress"]);
-
-/** Not built yet. What is merged or released is past this, and still open until a person marks it Done. */
-export const isOpenWork = (row: WorkRow) => OPEN_STATES.has(row.state);
-
-/** The Stories and Bugs under a Feature, or the Features under an Epic. */
-export const rowsUnder = (
-  parent: Pick<WorkRow, "kind" | "number">,
-  items: ReadonlyArray<WorkRow>,
-): ReadonlyArray<WorkRow> =>
-  items.filter(
-    (row) => (parent.kind === "epic" ? row.record.epic : row.record.feature) === parent.number,
-  );
-
-/** Counted as a Milestone counts: only Done is done, and rejected items are left out. */
-export function countUnder(rows: ReadonlyArray<WorkRow>) {
-  const left = rows.filter((row) => row.state !== "rejected");
-  return { done: left.filter((row) => row.state === "done").length, total: left.length };
-}
 
 function item(
   number: number,
@@ -674,42 +573,3 @@ export const SAMPLE_PRODUCTS: ReadonlyArray<SampleProduct> = [
     ],
   },
 ];
-
-/** The scope over every Project. */
-export const ALL_SCOPE = "all";
-
-/** A whole Product as a scope, where a Project's slug also goes: no repository name starts with `~`. */
-export const productScope = (product: Pick<ProductEntry, "slug">) => `~${product.slug}`;
-
-/** What the breadcrumb (or the phone's title) shows: everything, a Product, or one Project of it. */
-export interface WorkScope {
-  readonly slug: string;
-  /** Null under All. */
-  readonly product: ProductEntry | null;
-  /** Null under All and for a whole Product. */
-  readonly project: ProjectEntry | null;
-  readonly projects: ReadonlyArray<ProjectEntry>;
-}
-
-/** Undefined for a Project or Product that is gone, and for a Product with no Projects to show. */
-export function findWorkScope(
-  products: ReadonlyArray<ProductEntry>,
-  slug: string,
-): WorkScope | undefined {
-  if (slug === ALL_SCOPE)
-    return {
-      slug,
-      product: null,
-      project: null,
-      projects: products.flatMap((product) => product.projects),
-    };
-  for (const product of products) {
-    if (slug === productScope(product))
-      return product.projects.length === 0
-        ? undefined
-        : { slug, product, project: null, projects: product.projects };
-    const project = product.projects.find((entry) => entry.slug === slug);
-    if (project) return { slug, product, project, projects: [project] };
-  }
-  return undefined;
-}

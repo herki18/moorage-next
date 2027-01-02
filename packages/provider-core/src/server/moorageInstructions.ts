@@ -1,7 +1,21 @@
 import * as Schema from "effect/Schema";
 
+import type { ProviderAdapterRuntimePolicy } from "./ProviderAdapter.ts";
+
 // Moorage Next: what people wrote for a Product and its Projects, given to the threads that work
-// there. The server finds it once a turn; every provider sends the same text.
+// there, and the server's own texts for agents. The server puts both together once a turn; every
+// provider sends the same text.
+
+/** The server's own texts, each under a tag of this name. */
+const ServerSection = Schema.Literals([
+  "work_items",
+  "handing_over",
+  "visuals",
+  "heavy_commands",
+  "managed_skills_tools",
+  "managed_skills",
+]);
+type ServerSection = typeof ServerSection.Type;
 
 export const ProductInstructions = Schema.Struct({
   kind: Schema.Literals(["product", "project"]),
@@ -12,16 +26,15 @@ export const ProductInstructions = Schema.Struct({
   /** The version of the text. 0 is a text the thread got before and that has ended since. */
   version: Schema.Number,
   text: Schema.String,
-  /** The server's own words about the thread's managed skills, sent as they are. */
-  managedSkills: Schema.optional(Schema.Literal(true)),
+  /** Set for the server's own words, sent as they are. */
+  section: Schema.optional(ServerSection),
+  /** What a provider's own subagents get of that section. Left out: nothing. */
+  forSubagents: Schema.optional(Schema.String),
 });
 export type ProductInstructions = typeof ProductInstructions.Type;
 
-const TAGS = {
-  product: "product_instructions",
-  project: "project_instructions",
-  managedSkills: "managed_skills",
-} as const;
+const TAGS = { product: "product_instructions", project: "project_instructions" } as const;
+const ALL_TAGS: ReadonlyArray<string> = [...Object.values(TAGS), ...ServerSection.literals];
 const LABEL_MAX_BYTES = 200;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -37,25 +50,101 @@ const label = (text: string): string => {
 
 // Text that closes a block early would show in the chat when a provider replays the prompt. The
 // replacement is as long as what it replaces, so the length people see is the length sent.
-const withoutOurTags = (text: string): string =>
-  text.replaceAll(
-    /<(?=\/?(?:product_instructions|project_instructions|managed_skills|runtime_info|user_request)\b)/gi,
-    "(",
-  );
+const OUR_TAGS = new RegExp(
+  `<(?=/?(?:${[...ALL_TAGS, "runtime_info", "user_request"].join("|")})\\b)`,
+  "gi",
+);
+const withoutOurTags = (text: string): string => text.replaceAll(OUR_TAGS, "(");
 
 /** Travels with the instructions, so every provider resends and hides it as it does those. */
-export const managedSkillsText = (text: string): ProductInstructions => ({
+export const serverText = (
+  section: ServerSection,
+  text: string,
+  forSubagents?: string,
+): ProductInstructions => ({
   kind: "project",
   slug: "",
   name: "",
   version: 1,
   text,
-  managedSkills: true,
+  section,
+  ...(forSubagents === undefined ? {} : { forSubagents }),
+});
+
+/** What the texts of the server say is no use without T3 Code's MCP tools, but for these. */
+const WITHOUT_TOOLS: ReadonlySet<string> = new Set<ServerSection>([
+  "heavy_commands",
+  "managed_skills",
+]);
+
+/** For an adapter that finds out by itself whether its agent got T3 Code's MCP tools. */
+export const instructionsWithTools = <
+  Policy extends Pick<ProviderAdapterRuntimePolicy, "productInstructions">,
+>(
+  policy: Policy,
+  hasT3Tools: boolean,
+): Policy =>
+  hasT3Tools || policy.productInstructions === undefined
+    ? policy
+    : {
+        ...policy,
+        productInstructions: policy.productInstructions.filter(
+          ({ section }) => section === undefined || WITHOUT_TOOLS.has(section),
+        ),
+      };
+
+/**
+ * For an adapter that puts its instructions into every prompt, where they stay in the conversation:
+ * leaves ours out of a turn that has them already.
+ */
+export const makeInstructionsOnce = () => {
+  let told: string | undefined;
+  return {
+    unlessTold: <Policy extends Pick<ProviderAdapterRuntimePolicy, "productInstructions">>(
+      policy: Policy,
+    ): Policy => {
+      const text = buildProductInstructions(policy.productInstructions);
+      if (text === told) return { ...policy, productInstructions: undefined };
+      told = text;
+      return policy;
+    },
+    /** The conversation may have lost them: it is new, was compacted, or dropped the last prompt. */
+    forget: () => {
+      told = undefined;
+    },
+  };
+};
+
+/**
+ * For the subagents a provider starts by itself: no rules that are meant for the agent a person
+ * talks to, and no word of a text that ended, which is news only to a conversation that had it.
+ */
+export const subagentInstructions = (
+  instructions: ReadonlyArray<ProductInstructions> | undefined,
+): ReadonlyArray<ProductInstructions> =>
+  (instructions ?? []).flatMap((entry) => {
+    if (entry.section === undefined) return entry.version > 0 ? [entry] : [];
+    return entry.forSubagents === undefined ? [] : [{ ...entry, text: entry.forSubagents }];
+  });
+
+/** What `buildRuntimeInstructions` takes, for those subagents. */
+export const runtimeForSubagents = <
+  Runtime extends {
+    readonly runtimePolicy: Pick<ProviderAdapterRuntimePolicy, "productInstructions">;
+  },
+>(
+  runtime: Runtime,
+): Runtime => ({
+  ...runtime,
+  runtimePolicy: {
+    ...runtime.runtimePolicy,
+    productInstructions: subagentInstructions(runtime.runtimePolicy.productInstructions),
+  },
 });
 
 const section = (instructions: ProductInstructions): string => {
-  if (instructions.managedSkills === true) {
-    return `<${TAGS.managedSkills}>\n${withoutOurTags(instructions.text)}\n</${TAGS.managedSkills}>`;
+  if (instructions.section !== undefined) {
+    return `<${instructions.section}>\n${withoutOurTags(instructions.text)}\n</${instructions.section}>`;
   }
   const tag = TAGS[instructions.kind];
   const name = label(
@@ -79,6 +168,17 @@ export const productInstructionSections = (
   instructions: ReadonlyArray<ProductInstructions> | undefined,
 ): ReadonlyArray<string> => (instructions ?? []).map(section);
 
+/** The text of each, by a key that stays the same when the text changes. */
+export const productInstructionsByKey = (
+  instructions: ReadonlyArray<ProductInstructions> | undefined,
+): ReadonlyMap<string, string> =>
+  new Map(
+    (instructions ?? []).map((entry) => [
+      entry.section ?? `${entry.kind}:${entry.slug}`,
+      section(entry),
+    ]),
+  );
+
 /** All of them, or "" for a thread that has none. */
 export const buildProductInstructions = (
   instructions: ReadonlyArray<ProductInstructions> | undefined,
@@ -88,7 +188,7 @@ export const buildProductInstructions = (
 export const skipProductInstructions = (text: string): string | null => {
   let rest = text;
   for (;;) {
-    const tag = Object.values(TAGS).find((name) => rest.startsWith(`<${name}>`));
+    const tag = ALL_TAGS.find((name) => rest.startsWith(`<${name}>`));
     if (tag === undefined) return rest;
     const end = rest.indexOf(`</${tag}>`);
     if (end === -1) return null;

@@ -3,12 +3,14 @@ import {
   type MoorageResolvedSkill,
   type MoorageResolvedSkillSet,
   type MoorageSkillActivationMode,
+  MoorageSkillBinary,
   type MoorageSkillBinding,
   type MoorageSkillBindingTarget,
   type MoorageSkillCreateInput,
   type MoorageSkillDetail,
   type MoorageSkillFile,
   type MoorageSkillFileChange,
+  type MoorageSkillFileInput,
   MoorageSkillInvalidBundleError,
   type MoorageSkillLifecycleInput,
   MoorageSkillNameTakenError,
@@ -33,6 +35,7 @@ import {
   type MoorageSkillScope,
   MoorageSkillScopeViolationError,
   type MoorageSkillSetBindingInput,
+  type MoorageSkillSetReplacesOwnInput,
   type MoorageSkillSetScopeInput,
   MoorageSkillSource,
   type MoorageSkillSummary,
@@ -59,6 +62,8 @@ import {
   applyBundleChanges,
   computeResolvedSetDigest,
   proposalWarnings,
+  skillFileOf,
+  type SkillFileWithContent,
   validateSkillBundle,
   type ValidatedSkillBundle,
 } from "./bundleValidation.ts";
@@ -84,7 +89,8 @@ export type SkillProposeInput = {
   | { readonly baseRevision?: undefined; readonly scope: MoorageSkillScope }
 );
 
-export interface SkillCreateInput extends MoorageSkillCreateInput {
+export interface SkillCreateInput extends Omit<MoorageSkillCreateInput, "files"> {
+  readonly files: ReadonlyArray<MoorageSkillFileInput | SkillFileWithContent>;
   /** Where it was added from; its first version is the one taken there. */
   readonly source?: Omit<MoorageSkillSource, "takenRev"> | undefined;
 }
@@ -92,7 +98,7 @@ export interface SkillCreateInput extends MoorageSkillCreateInput {
 export interface SkillProposeFromSourceInput {
   readonly name: string;
   /** All files of the newer version. */
-  readonly files: ReadonlyArray<MoorageSkillFile>;
+  readonly files: ReadonlyArray<SkillFileWithContent>;
   readonly commit: string;
   readonly changedHere: boolean;
   /** The version `changedHere` was decided for. */
@@ -126,6 +132,10 @@ export class SkillStore extends Context.Service<
       MoorageSkillRevisionDetail,
       MoorageSkillNotFoundError | MoorageSkillScopeViolationError | MoorageSkillUnavailableError
     >;
+    /** A file that is not text, from any version or waiting suggestion. */
+    readonly fileContent: (
+      digest: string,
+    ) => Effect.Effect<Uint8Array, MoorageSkillInvalidBundleError | MoorageSkillUnavailableError>;
     readonly create: (
       input: MoorageSkillCreateInput,
       by: MoorageWorkActor,
@@ -139,6 +149,20 @@ export class SkillStore extends Context.Service<
       input: MoorageSkillPublishInput,
       by: MoorageWorkActor,
     ) => Effect.Effect<MoorageSkillPublishResult, SkillChangeError>;
+    /** Gives the newest version to everybody, where it was only for one Project. */
+    readonly endTrial: (
+      input: MoorageSkillLifecycleInput,
+      by: MoorageWorkActor,
+    ) => Effect.Effect<MoorageSkillSummary, SkillChangeError>;
+    /** Whether agents see a skill of their own with this name where they get this one. */
+    readonly setReplacesOwn: (
+      input: MoorageSkillSetReplacesOwnInput,
+      by: MoorageWorkActor,
+    ) => Effect.Effect<MoorageSkillSummary, SkillChangeError>;
+    /**
+     * Taking a fixed place to the newest version removes its setting when that makes it the same as
+     * the place above, which it then follows again.
+     */
     readonly setBinding: (
       input: MoorageSkillSetBindingInput,
       by: MoorageWorkActor,
@@ -220,6 +244,7 @@ const FilesJson = codec(
       path: Schema.String,
       text: Schema.String,
       executable: Schema.Boolean,
+      binary: Schema.optionalKey(MoorageSkillBinary),
     }),
   ),
 );
@@ -242,6 +267,10 @@ interface SkillRow {
   readonly revision: number;
   readonly retired_at: number | null;
   readonly source_json: string | null;
+  /** Null together with `trial_rev`. */
+  readonly trial_project: string | null;
+  readonly trial_rev: number | null;
+  readonly replaces_own: number;
   readonly created_at: number;
   readonly updated_at: number;
 }
@@ -267,6 +296,8 @@ interface RevisionRow {
   readonly created_at: number;
   readonly reviewed_at: number | null;
   readonly reviewed_by_json: string | null;
+  /** Read only with the whole history. */
+  readonly review_note?: string | null;
 }
 
 interface BindingRow {
@@ -308,6 +339,7 @@ interface ResolvedRow {
   readonly scope_slug: string;
   readonly head_rev: number;
   readonly retired_at: number | null;
+  readonly replaces_own: number;
   readonly target_kind: TargetKind;
   readonly target_slug: string;
   readonly mode: MoorageSkillActivationMode;
@@ -371,6 +403,11 @@ const summaryOf = (
   pendingProposalCount: row.waiting,
   notices: NoticesJson.read(row.notices_json),
   source: row.source_json === null ? null : SourceJson.read(row.source_json),
+  trial:
+    row.trial_project === null || row.trial_rev === null
+      ? null
+      : { project: row.trial_project, rev: row.trial_rev },
+  replacesOwn: row.replaces_own === 1,
 });
 
 const revisionSummaryOf = (row: RevisionRow): MoorageSkillRevisionSummary => ({
@@ -385,6 +422,7 @@ const revisionSummaryOf = (row: RevisionRow): MoorageSkillRevisionSummary => ({
   createdAt: row.created_at,
   reviewedAt: row.reviewed_at,
   reviewedBy: row.reviewed_by_json === null ? null : ActorJson.read(row.reviewed_by_json),
+  ...(row.review_note ? { reviewNote: row.review_note } : {}),
 });
 
 const proposalOf = (row: ProposalRow): MoorageSkillProposal => ({
@@ -544,9 +582,13 @@ const make = Effect.gen(function* () {
     sql<{
       readonly path: string;
       readonly executable: number;
-      readonly content: Uint8Array;
+      /** Null for one that is not text. */
+      readonly content: Uint8Array | null;
+      readonly digest: string;
+      readonly bytes: number;
     }>`
-      SELECT rf.path, rf.executable, b.content
+      SELECT rf.path, rf.executable, b.digest, b.byte_length AS bytes,
+        CASE WHEN b.is_binary = 0 THEN b.content END AS content
       FROM skill_revision_files rf
       JOIN skill_blobs b ON b.digest = rf.blob_digest
       WHERE rf.skill_name = ${name} AND rf.rev = ${rev}
@@ -555,11 +597,44 @@ const make = Effect.gen(function* () {
       Effect.map((rows) =>
         rows.map((row): MoorageSkillFile => ({
           path: row.path,
-          text: textDecoder.decode(row.content),
+          text: row.content === null ? "" : textDecoder.decode(row.content),
           executable: row.executable === 1,
+          ...(row.content === null ? { binary: { digest: row.digest, bytes: row.bytes } } : {}),
         })),
       ),
     );
+
+  const storedBinary = (digest: string) =>
+    sql<{ readonly content: Uint8Array }>`
+      SELECT content FROM skill_blobs WHERE digest = ${digest} AND is_binary = 1
+    `.pipe(Effect.map(([row]) => row?.content ?? null));
+
+  const keepBlobs = (bundle: ValidatedSkillBundle, only: "binaries" | "all") =>
+    Effect.forEach(
+      bundle.files,
+      ({ blobDigest, bytes, binary }) =>
+        bytes === null || (only === "binaries" && binary === undefined)
+          ? Effect.void
+          : sql`
+              INSERT OR IGNORE INTO skill_blobs (digest, content, byte_length, is_binary)
+              VALUES (${blobDigest}, ${bytes}, ${bytes.byteLength}, ${binary === undefined ? 0 : 1})
+            `,
+      { discard: true },
+    );
+
+  // What only a decided suggestion had. Not with the decision: a person may have the suggestion open in
+  // the editor, and their draft then only names the content.
+  yield* sql`
+    DELETE FROM skill_blobs
+    WHERE is_binary = 1
+      AND digest NOT IN (SELECT blob_digest FROM skill_revision_files)
+      AND NOT EXISTS (
+        SELECT 1 FROM skill_proposals
+        WHERE files_json IS NOT NULL AND instr(files_json, skill_blobs.digest) > 0
+      )
+  `.pipe(
+    Effect.catch((cause) => Effect.logWarning("Could not clear unused skill files.", { cause })),
+  );
 
   const summaries = Effect.fnUntraced(function* (name?: string) {
     const rows = yield* sql<SummaryRow>`
@@ -617,11 +692,8 @@ const make = Effect.gen(function* () {
         reviewed_by_json: ActorJson.write(input.reviewedBy),
       })}
     `;
+    yield* keepBlobs(bundle, "all");
     for (const file of bundle.files) {
-      yield* sql`
-        INSERT OR IGNORE INTO skill_blobs (digest, content, byte_length)
-        VALUES (${file.blobDigest}, ${file.bytes}, ${file.bytes.byteLength})
-      `;
       yield* sql`
         INSERT INTO skill_revision_files ${sql.insert({
           skill_name: skillName,
@@ -661,6 +733,7 @@ const make = Effect.gen(function* () {
       readonly scope: MoorageSkillScope;
       readonly mode: MoorageSkillActivationMode;
       readonly source?: SkillCreateInput["source"];
+      readonly replacesOwn?: boolean | undefined;
     },
   ) {
     const { name, scope, bundle, now } = input;
@@ -675,6 +748,7 @@ const make = Effect.gen(function* () {
         revision: 1,
         retired_at: null,
         source_json: input.source ? SourceJson.write({ ...input.source, takenRev: 1 }) : null,
+        replaces_own: input.replacesOwn === true ? 1 : 0,
         created_at: now,
         updated_at: now,
       })}
@@ -688,15 +762,25 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const publishRevision = Effect.fnUntraced(function* (skill: SkillRow, input: RevisionInput) {
+  const publishRevision = Effect.fnUntraced(function* (
+    skill: SkillRow,
+    input: RevisionInput,
+    onlyFor?: string,
+  ) {
     const rev = skill.head_rev + 1;
     yield* insertRevision(skill.name, rev, input);
+    const others = skill.trial_rev ?? (onlyFor === undefined ? null : skill.head_rev);
+    // Back to the text everybody else has, there is nothing left to try.
+    const trying =
+      others !== null && (yield* revisionDigest(skill.name, others)) !== input.bundle.digest;
     yield* sql`
       UPDATE skills SET
         description = ${input.bundle.description},
         head_rev = ${rev},
         head_digest = ${input.bundle.digest},
         revision = revision + 1,
+        trial_project = ${trying ? (onlyFor ?? skill.trial_project) : null},
+        trial_rev = ${trying ? others : null},
         updated_at = ${input.now}
       WHERE name = ${skill.name}
     `;
@@ -789,6 +873,7 @@ const make = Effect.gen(function* () {
   }) {
     const { name, bundle, by, now, base, fromSource } = input;
     yield* decide(sameOrigin(name, by, fromSource !== null), { status: "withdrawn", by, now });
+    yield* keepBlobs(bundle, "binaries");
     const [waiting] = yield* sql<{ readonly skill: number; readonly thread: number }>`
       SELECT
         COUNT(CASE WHEN skill_name = ${name} THEN 1 END) AS skill,
@@ -867,7 +952,11 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const skill = yield* summary(name);
         const revisions = yield* sql<RevisionRow>`
-          SELECT * FROM skill_revisions WHERE skill_name = ${name} ORDER BY rev DESC
+          SELECT r.*, p.resolution_note AS review_note
+          FROM skill_revisions r
+          LEFT JOIN skill_proposals p ON p.skill_name = r.skill_name AND p.published_rev = r.rev
+          WHERE r.skill_name = ${name}
+          ORDER BY r.rev DESC
         `;
         const waiting = yield* proposalRows([
           sql`p.skill_name = ${name}`,
@@ -912,6 +1001,29 @@ const make = Effect.gen(function* () {
       ),
   );
 
+  const fileContent = Effect.fn("SkillStore.fileContent")(function* (digest: string) {
+    const content = yield* storedBinary(digest).pipe(mapSqlErrors);
+    return (
+      content ??
+      (yield* new MoorageSkillInvalidBundleError({ path: ".", reason: "file-not-found" }))
+    );
+  });
+
+  /** What an app sent as a whole skill, with the content it only named. */
+  const receivedFile = Effect.fnUntraced(function* (
+    file: MoorageSkillFileInput | SkillFileWithContent,
+  ) {
+    if ("data" in file) return skillFileOf(file);
+    if (file.binary === undefined || "content" in file) return file;
+    const data = yield* storedBinary(file.binary.digest).pipe(mapSqlErrors);
+    if (data === null)
+      return yield* new MoorageSkillInvalidBundleError({
+        path: file.path,
+        reason: "file-not-found",
+      });
+    return skillFileOf({ path: file.path, data, executable: file.executable });
+  });
+
   const createMany = Effect.fn("SkillStore.createMany")(function* (
     inputs: ReadonlyArray<SkillCreateInput>,
     by: MoorageWorkActor,
@@ -922,8 +1034,8 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         yield* requirePerson(input.name, by);
         yield* checkPlaceExists(input.name, input.scope, hierarchy);
-        const bundle = yield* validateSkillBundle({ skillName: input.name, files: input.files });
-        return { input, bundle };
+        const files = yield* Effect.forEach(input.files, receivedFile);
+        return { input, bundle: yield* validateSkillBundle({ skillName: input.name, files }) };
       }),
     );
     return yield* committing(
@@ -934,6 +1046,7 @@ const make = Effect.gen(function* () {
             scope: input.scope,
             mode: input.initialMode ?? "listed",
             source: input.source,
+            replacesOwn: input.replacesOwn,
             bundle,
             actor: by,
             note: input.note ?? "",
@@ -954,55 +1067,6 @@ const make = Effect.gen(function* () {
       Effect.map(createMany([input], by), ([created]) => created!),
   );
 
-  const publish = Effect.fn("SkillStore.publish")(function* (
-    input: MoorageSkillPublishInput,
-    by: MoorageWorkActor,
-  ) {
-    yield* requirePerson(input.name, by);
-    const now = yield* Clock.currentTimeMillis;
-    return yield* committing(
-      Effect.gen(function* () {
-        const skill = yield* requireSkill(input.name);
-        if (skill.retired_at !== null) {
-          return yield* new MoorageSkillRetiredError({ skillName: input.name });
-        }
-        if (input.expectedHeadRev > skill.head_rev) {
-          return yield* new MoorageSkillRevisionConflictError({
-            skillName: input.name,
-            expectedRevision: input.expectedHeadRev,
-            actualRevision: skill.head_rev,
-          });
-        }
-        const base = yield* readFiles(input.name, input.expectedHeadRev);
-        const bundle = yield* validateSkillBundle({
-          skillName: input.name,
-          files: yield* applyBundleChanges(base, input.changes),
-        });
-        // Before the conflict: sending the same again after a lost answer is no conflict.
-        const isNewVersion = bundle.digest !== skill.head_digest;
-        if (isNewVersion) {
-          yield* checkRevision(input.name, input.expectedHeadRev, skill.head_rev);
-          yield* publishRevision(skill, {
-            bundle,
-            actor: by,
-            note: input.note ?? "",
-            now,
-            reviewedBy: by,
-          });
-        }
-        const value: MoorageSkillPublishResult = {
-          skill: yield* summary(input.name),
-          files: bundle.files.map(({ path, text, executable }) => ({ path, text, executable })),
-          changed: isNewVersion,
-        };
-        return { value, notify: isNewVersion };
-      }),
-    );
-  });
-
-  const touch = (name: string, now: number) =>
-    sql`UPDATE skills SET revision = revision + 1, updated_at = ${now} WHERE name = ${name}`;
-
   const isBinding = (name: string, target: MoorageSkillBindingTarget) => {
     const { target_kind, target_slug } = targetColumns(target);
     return sql`
@@ -1014,6 +1078,141 @@ const make = Effect.gen(function* () {
     sql<BindingRow>`SELECT * FROM skill_bindings WHERE ${isBinding(name, target)}`.pipe(
       Effect.map(([row]) => row),
     );
+
+  /** What a place gets once it has no setting of its own. */
+  const settingAbove = Effect.fnUntraced(function* (
+    name: string,
+    target: MoorageSkillBindingTarget,
+    hierarchy: ProductHierarchy,
+  ) {
+    if (target.kind === "everywhere") return undefined;
+    const product =
+      target.kind === "project" ? hierarchy.projectToProduct.get(target.slug) : undefined;
+    const own =
+      product === undefined
+        ? undefined
+        : yield* findBinding(name, { kind: "product", slug: product });
+    return own ?? (yield* findBinding(name, { kind: "everywhere" }));
+  });
+
+  /** Ends a place's fixed version, and its whole setting where that says no more than the one above. */
+  const followNewest = Effect.fnUntraced(function* (
+    row: BindingRow,
+    input: {
+      readonly revision: number;
+      readonly now: number;
+      readonly hierarchy: ProductHierarchy;
+    },
+  ) {
+    const target = targetFromRow(row.target_kind, row.target_slug);
+    const above = yield* settingAbove(row.skill_name, target, input.hierarchy);
+    yield* sql`DELETE FROM skill_bindings WHERE ${isBinding(row.skill_name, target)}`;
+    if (above?.mode === row.mode && above.pinned_rev === null) return;
+    yield* insertBinding(row.skill_name, target, {
+      mode: row.mode,
+      pinnedRev: null,
+      revision: input.revision,
+      now: input.now,
+    });
+  });
+
+  /** An app from before skills held pictures sees one as empty text, and would bring it back as that. */
+  const refuseEmptiedBinaries = Effect.fnUntraced(function* (input: MoorageSkillPublishInput) {
+    const emptied = input.changes.flatMap((change) =>
+      "text" in change && change.text === "" ? [change.path] : [],
+    );
+    if (emptied.length === 0) return;
+    const [lost] = yield* sql<{ readonly path: string }>`
+      SELECT rf.path FROM skill_revision_files rf
+      JOIN skill_blobs b ON b.digest = rf.blob_digest
+      WHERE rf.skill_name = ${input.name} AND b.is_binary = 1 AND rf.path IN ${sql.in(emptied)}
+      LIMIT 1
+    `;
+    if (lost !== undefined)
+      return yield* new MoorageSkillInvalidBundleError({
+        path: lost.path,
+        reason: "binary-content",
+      });
+  });
+
+  const publish = Effect.fn("SkillStore.publish")(function* (
+    input: MoorageSkillPublishInput,
+    by: MoorageWorkActor,
+  ) {
+    const { onlyFor } = input;
+    yield* requirePerson(input.name, by);
+    const hierarchy = yield* loadHierarchy();
+    const trialPlace = onlyFor === undefined ? null : ({ kind: "project", slug: onlyFor } as const);
+    if (trialPlace !== null) yield* checkPlaceExists(input.name, trialPlace, hierarchy);
+    const now = yield* Clock.currentTimeMillis;
+    return yield* committing(
+      Effect.gen(function* () {
+        const skill = yield* requireSkill(input.name);
+        if (skill.retired_at !== null) {
+          return yield* new MoorageSkillRetiredError({ skillName: input.name });
+        }
+        if (
+          trialPlace !== null &&
+          !targetFitsScope(trialPlace, scopeFromRow(skill.scope_kind, skill.scope_slug), hierarchy)
+        ) {
+          return yield* new MoorageSkillScopeViolationError({
+            skillName: input.name,
+            reason: "target-above-scope",
+          });
+        }
+        if (input.expectedHeadRev > skill.head_rev) {
+          return yield* new MoorageSkillRevisionConflictError({
+            skillName: input.name,
+            expectedRevision: input.expectedHeadRev,
+            actualRevision: skill.head_rev,
+          });
+        }
+        yield* refuseEmptiedBinaries(input);
+        const base = yield* readFiles(input.name, input.expectedHeadRev);
+        const bundle = yield* validateSkillBundle({
+          skillName: input.name,
+          files: yield* applyBundleChanges(base, input.changes, storedBinary),
+        });
+        // Before the conflict: sending the same again after a lost answer is no conflict.
+        const isNewVersion = bundle.digest !== skill.head_digest;
+        if (isNewVersion) {
+          yield* checkRevision(input.name, input.expectedHeadRev, skill.head_rev);
+          const revision = {
+            bundle,
+            actor: by,
+            note: input.note ?? "",
+            now,
+            reviewedBy: by,
+          };
+          yield* publishRevision(skill, revision, onlyFor);
+          if (input.movePinned) {
+            // From above, so a place is compared with what the one above it has now.
+            // While a trial goes on, following the newest gives the others an even older version.
+            const { trial_project } = yield* requireSkill(skill.name);
+            const pinned = yield* sql<BindingRow>`
+              SELECT * FROM skill_bindings
+              WHERE skill_name = ${skill.name} AND pinned_rev = ${skill.head_rev}
+                AND (${trial_project} IS NULL
+                  OR (target_kind = 'project' AND target_slug = ${trial_project}))
+              ORDER BY CASE target_kind WHEN 'everywhere' THEN 0 WHEN 'product' THEN 1 ELSE 2 END
+            `;
+            for (const row of pinned) {
+              yield* followNewest(row, { revision: skill.revision + 1, now, hierarchy });
+            }
+          }
+        }
+        const value: MoorageSkillPublishResult = {
+          skill: yield* summary(input.name),
+          files: bundle.files.map(({ bytes: _, blobDigest: __, ...file }) => file),
+          changed: isNewVersion,
+        };
+        return { value, notify: isNewVersion };
+      }),
+    );
+  });
+
+  const touch = (name: string, now: number) =>
+    sql`UPDATE skills SET revision = revision + 1, updated_at = ${now} WHERE name = ${name}`;
 
   const setBinding = Effect.fn("SkillStore.setBinding")(function* (
     input: MoorageSkillSetBindingInput,
@@ -1054,13 +1253,23 @@ const make = Effect.gen(function* () {
             actualRevision: current?.revision ?? skill.revision,
           });
         }
-        yield* sql`DELETE FROM skill_bindings WHERE ${isBinding(name, target)}`;
-        yield* insertBinding(name, target, {
-          mode: input.mode,
-          pinnedRev: input.pinnedRev,
-          revision: skill.revision + 1,
-          now,
-        });
+        const revision = skill.revision + 1;
+        if (
+          current !== undefined &&
+          current.pinned_rev !== null &&
+          input.pinnedRev === null &&
+          input.mode === current.mode
+        ) {
+          yield* followNewest(current, { revision, now, hierarchy });
+        } else {
+          yield* sql`DELETE FROM skill_bindings WHERE ${isBinding(name, target)}`;
+          yield* insertBinding(name, target, {
+            mode: input.mode,
+            pinnedRev: input.pinnedRev,
+            revision,
+            now,
+          });
+        }
         yield* touch(name, now);
         return { value: yield* summary(name), notify: true };
       }),
@@ -1174,6 +1383,50 @@ const make = Effect.gen(function* () {
     (input: MoorageSkillLifecycleInput, by: MoorageWorkActor) => setRetired(input, by, false),
   );
 
+  const endTrial = Effect.fn("SkillStore.endTrial")(function* (
+    { name, expectedRevision }: MoorageSkillLifecycleInput,
+    by: MoorageWorkActor,
+  ) {
+    yield* requirePerson(name, by);
+    const now = yield* Clock.currentTimeMillis;
+    return yield* committing(
+      Effect.gen(function* () {
+        const skill = yield* requireSkill(name);
+        const changes = skill.trial_rev !== null;
+        if (changes) {
+          yield* checkRevision(name, expectedRevision, skill.revision);
+          yield* sql`
+            UPDATE skills SET trial_project = NULL, trial_rev = NULL WHERE name = ${name}
+          `;
+          yield* touch(name, now);
+        }
+        return { value: yield* summary(name), notify: changes };
+      }),
+    );
+  });
+
+  const setReplacesOwn = Effect.fn("SkillStore.setReplacesOwn")(function* (
+    { name, replacesOwn, expectedRevision }: MoorageSkillSetReplacesOwnInput,
+    by: MoorageWorkActor,
+  ) {
+    yield* requirePerson(name, by);
+    const now = yield* Clock.currentTimeMillis;
+    return yield* committing(
+      Effect.gen(function* () {
+        const skill = yield* requireSkill(name);
+        const changes = (skill.replaces_own === 1) !== replacesOwn;
+        if (changes) {
+          yield* checkRevision(name, expectedRevision, skill.revision);
+          yield* sql`
+            UPDATE skills SET replaces_own = ${replacesOwn ? 1 : 0} WHERE name = ${name}
+          `;
+          yield* touch(name, now);
+        }
+        return { value: yield* summary(name), notify: changes };
+      }),
+    );
+  });
+
   /** The skill a proposal is for, still at the version it was made from. */
   const requireBase = Effect.fnUntraced(function* (name: string, baseRevision: number) {
     const skill = yield* requireSkill(name);
@@ -1204,7 +1457,7 @@ const make = Effect.gen(function* () {
         const files = skill === null ? [] : yield* readFiles(name, skill.head_rev);
         const bundle = yield* validateSkillBundle({
           skillName: name,
-          files: yield* applyBundleChanges(files, input.changes),
+          files: yield* applyBundleChanges(files, input.changes, storedBinary),
         });
         if (skill !== null && bundle.digest === skill.head_digest) {
           return yield* new MoorageSkillScopeViolationError({
@@ -1393,7 +1646,7 @@ const make = Effect.gen(function* () {
     const product = hierarchy.projectToProduct.get(project) ?? null;
     // A skill's own row for the nearest place comes first.
     const rows = yield* sql<ResolvedRow>`
-      SELECT s.name, s.scope_kind, s.scope_slug, s.head_rev, s.retired_at,
+      SELECT s.name, s.scope_kind, s.scope_slug, s.head_rev, s.retired_at, s.replaces_own,
         b.target_kind, b.target_slug, b.mode, b.pinned_rev,
         r.rev, r.digest, r.description, r.has_scripts
       FROM skills s
@@ -1403,7 +1656,11 @@ const make = Effect.gen(function* () {
         OR (b.target_kind = 'project' AND b.target_slug = ${project})
       )
       JOIN skill_revisions r
-        ON r.skill_name = s.name AND r.rev = COALESCE(b.pinned_rev, s.head_rev)
+        ON r.skill_name = s.name AND r.rev = COALESCE(
+          b.pinned_rev,
+          CASE WHEN s.trial_project <> ${project} THEN s.trial_rev END,
+          s.head_rev
+        )
       WHERE s.scope_kind = 'shared'
         OR (s.scope_kind = 'product' AND s.scope_slug = ${product})
         OR (s.scope_kind = 'project' AND s.scope_slug = ${project})
@@ -1436,6 +1693,7 @@ const make = Effect.gen(function* () {
         digest: row.digest,
         hasScripts: row.has_scripts === 1,
         sourceTarget: target,
+        ...(row.replaces_own === 1 ? { replacesOwn: true } : {}),
       });
     }
     return {
@@ -1452,9 +1710,12 @@ const make = Effect.gen(function* () {
     changes,
     get,
     getRevision,
+    fileContent,
     create,
     createMany,
     publish,
+    endTrial,
+    setReplacesOwn,
     setBinding,
     resetBinding,
     setScope,

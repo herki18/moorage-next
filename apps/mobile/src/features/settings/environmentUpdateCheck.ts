@@ -4,7 +4,9 @@ import {
   messageFromError,
   translatableMessage,
 } from "@t3tools/client-runtime/errors";
+import { releaseRepositoryOf } from "@t3tools/client-runtime/moorage-releases";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -18,6 +20,8 @@ export interface EnvironmentReleaseCheck {
   readonly fromVersion: string;
   readonly targetVersion: string | null;
 }
+
+type ReleaseCheckServer = Pick<ExecutionEnvironmentDescriptor, "serverVersion" | "capabilities">;
 
 export class EnvironmentUpdateCheckError extends Schema.TaggedError<EnvironmentUpdateCheckError>()(
   "EnvironmentUpdateCheckError",
@@ -39,15 +43,16 @@ const asError = (cause: unknown) =>
 /**
  * Looks up the newest T3 Code release for one environment. The atom is not
  * kept alive, so leaving the screen interrupts the lookup and aborts its fetch.
- * The argument reads the server version, which an outdated server only
- * reports through a separate description request.
+ * The argument reads the server's version and what it can do, which an
+ * outdated server only reports through a separate description request.
  */
 export const environmentReleaseCheckAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.fn((readServerVersion: () => Promise<string>) =>
+  Atom.fn((readServer: () => Promise<ReleaseCheckServer>) =>
     Effect.gen(function* () {
-      const fromVersion = yield* Effect.tryPromise({ try: readServerVersion, catch: asError });
+      const server = yield* Effect.tryPromise({ try: readServer, catch: asError });
+      const fromVersion = server.serverVersion;
       const targetVersion = yield* Effect.tryPromise({
-        try: (signal) => findEnvironmentUpdate(fromVersion, signal),
+        try: (signal) => findEnvironmentUpdate(fromVersion, signal, releaseRepositoryOf(server)),
         catch: asError,
       }).pipe(
         Effect.timeoutOrElse({
