@@ -272,6 +272,7 @@ and desktop app.
 - On the same page each installed skill has a second switch: whether agents can use it. It holds on
   every connected computer that has the skill, also for a Claude plugin's skills, and says which
   agents can't be kept from it. On web, desktop and both phone apps.
+  ([#152](https://github.com/herki18/moorage-next/pull/152))
 
 ## Installation and updates
 
