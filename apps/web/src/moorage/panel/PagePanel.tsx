@@ -38,6 +38,11 @@ export function PanelWindow({
   );
 }
 
+const WORK_WIDTH = {
+  storageKey: "moorage:products-panel-width",
+  usual: (window: number) => window * 0.45,
+};
+
 /** What the page's address names, beside its list, over it, or in a window. */
 export function PagePanel({
   place: { mode, narrow, covers },
@@ -45,6 +50,7 @@ export function PagePanel({
   areaLabel,
   row,
   onClose,
+  width = WORK_WIDTH,
   children,
 }: {
   readonly place: ItemPlace;
@@ -54,6 +60,8 @@ export function PagePanel({
   /** Selects its row in the list, which gets the focus back. */
   readonly row: string;
   readonly onClose: () => void;
+  /** Where its width is kept, and how wide it is before anyone changed it. */
+  readonly width?: { readonly storageKey: string; readonly usual: (window: number) => number };
   readonly children: ReactNode;
 }) {
   const inWindow = mode === "modal" && !narrow && name !== null;
@@ -80,8 +88,10 @@ export function PagePanel({
       workspaceArea
       workspaceLabel={areaLabel}
       maximized={covers}
-      widthStorageKey="moorage:products-panel-width"
-      defaultWidth={typeof window === "undefined" ? 640 : Math.floor(window.innerWidth * 0.45)}
+      widthStorageKey={width.storageKey}
+      defaultWidth={
+        typeof window === "undefined" ? 640 : Math.floor(width.usual(window.innerWidth))
+      }
       restoreFocusOnUnmount={(origin) => origin ?? document.querySelector<HTMLElement>(row)}
     >
       {children}

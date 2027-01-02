@@ -39,7 +39,7 @@ import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { useAllEnvironmentShellsBootstrapped, useProjects } from "~/state/entities";
 import { useThreadShells } from "../shared/threadShells";
 import { useDebouncedValue } from "~/state/queries";
-import { setOpenMode } from "../panel/openMode";
+import { readOpenMode, setOpenMode, type OpenMode } from "../panel/openMode";
 import { PagePanel, useItemPlace, type ItemPlace } from "../panel/PagePanel";
 import type { ProjectSearch } from "../products/projectSearch";
 import { defaultCheckout, scopeOf } from "../products/scope";
@@ -50,6 +50,7 @@ import { PageSidebar, PageSidebarChoices, PageSidebarSection } from "../sidebar/
 import { ArtifactAge } from "./ArtifactAge";
 import { ArtifactPicture } from "./ArtifactPicture";
 import { ArtifactHead, ArtifactRow } from "./ArtifactRow";
+import { ArtifactSideList } from "./ArtifactSideList";
 import { addFiles, addNote, bringBack, emptyBin, type MadeFor } from "./change";
 import {
   total,
@@ -59,6 +60,8 @@ import {
   type ArtifactFilter,
 } from "./data";
 import { labelOf, lookOf, madeIn, SHOW_GROUPS, showLook, type Artifact, type Show } from "./kinds";
+import { setListShown, useListShown } from "./listShown";
+import { ListToggle } from "./ListToggle";
 import { OpenArtifact } from "./OpenArtifact";
 import { ReadMore } from "./ReadMore";
 import { usePageServers } from "./server";
@@ -331,6 +334,7 @@ function ArtifactsMain({
   listTotal,
   madeFor,
   selected,
+  compact,
   onOpen,
   onOpenNew,
   thread,
@@ -348,6 +352,8 @@ function ArtifactsMain({
   /** Where something new is put. */
   readonly madeFor: MadeFor;
   readonly selected: number | undefined;
+  /** An artifact stands beside the list, which then shows whole titles instead of columns. */
+  readonly compact: boolean;
   readonly onOpen: (artifact: Artifact) => void;
   /** Opens something just made, also when the list hides its kind. */
   readonly onOpenNew: (number: number) => void;
@@ -540,6 +546,14 @@ function ArtifactsMain({
                     : `No ${showLook(show).many.toLowerCase()} yet.`}
               </p>
             )
+          ) : layout === "list" && compact && !bin ? (
+            <ArtifactSideList
+              environmentId={environmentId}
+              artifacts={shown}
+              open={selected}
+              arrowsOpen
+              onOpen={onOpen}
+            />
           ) : layout === "list" ? (
             <div>
               <ArtifactHead bin={bin} />
@@ -584,6 +598,33 @@ function ArtifactsMain({
   );
 }
 
+/** The list needs no more than this beside an artifact, so the artifact gets the rest. */
+const LIST_WIDTH = 360;
+const SIDEBAR_WIDTH = 256;
+const BESIDE_LIST = {
+  storageKey: "moorage:artifact-panel-width",
+  usual: (window: number) => window - SIDEBAR_WIDTH - LIST_WIDTH,
+};
+
+/** Where the open artifact stands. Its full size is the same as having the list hidden. */
+function useArtifactPlace(isOpen: boolean): ItemPlace | null {
+  const place = useItemPlace(isOpen ? "artifact" : null);
+  const listShown = useListShown();
+  if (place === null || (place.mode === "modal" && !place.narrow)) return place;
+  return {
+    ...place,
+    mode: listShown ? "panel" : "full",
+    covers: place.narrow || !listShown,
+  };
+}
+
+function setArtifactMode(mode: OpenMode) {
+  if (mode !== "modal") setListShown(mode === "panel");
+  // Work Items keep the full size they were given; only a window is left for a panel.
+  if (mode === "modal" || readOpenMode() === "modal")
+    setOpenMode(mode === "modal" ? "modal" : "panel");
+}
+
 /** The artifact the page's address names, in the place a Work Item would have. */
 function PageArtifactPanel({
   environmentId,
@@ -611,6 +652,7 @@ function PageArtifactPanel({
       areaLabel="Open artifact"
       row={`[data-artifact="${number}"]`}
       onClose={onClose}
+      width={BESIDE_LIST}
     >
       <OpenArtifact
         key={number}
@@ -620,7 +662,14 @@ function PageArtifactPanel({
         of={of}
         mode={place.narrow ? null : place.mode}
         covers={place.narrow}
-        onMode={setOpenMode}
+        onMode={setArtifactMode}
+        {...(!place.narrow && place.mode !== "modal"
+          ? {
+              listToggle: (
+                <ListToggle shown={!place.covers} onToggle={() => setListShown(place.covers)} />
+              ),
+            }
+          : {})}
         onMove={onMove}
         onClose={onClose}
         onGone={() => setGone(number)}
@@ -673,7 +722,7 @@ function ArtifactsOf({
 }) {
   const navigate = useNavigate();
   const open = useOpenItem(slug, address, "artifact");
-  const place = useItemPlace(address.artifact === undefined ? null : "artifact");
+  const place = useArtifactPlace(address.artifact !== undefined);
   const [query, setQuery] = useState("");
   const words = useDebouncedValue(query.trim(), 200);
   const foldersKnown = useAllEnvironmentShellsBootstrapped();
@@ -761,6 +810,7 @@ function ArtifactsOf({
             listTotal={listTotal}
             madeFor={madeFor}
             selected={address.artifact}
+            compact={place !== null && place.mode !== "modal" && !place.covers}
             onOpen={choose}
             onOpenNew={(number) => {
               setQuery("");
