@@ -23,6 +23,7 @@ import {
   firstWorkspaceDetailOpen,
   workspaceHasColumns,
 } from "../layout/workspace/workspace-selection-store";
+import { useCopiedLinkApp } from "../../moorage/copiedLinkApp";
 import { T3KeyboardCommands } from "../../native/T3KeyboardCommands";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useQuietThreadShell } from "../../state/entities";
@@ -65,6 +66,7 @@ export function HardwareKeyboardCommandProvider({
   const activeThreadRef = useMemo(() => parseActiveThreadPath(pathname), [pathname]);
   // Quiet, so a streaming thread does not rebuild the copy target, `onCommand` and the palette.
   const activeThread = useQuietThreadShell(activeThreadRef);
+  const linkApp = useCopiedLinkApp(activeThreadRef?.environmentId ?? null);
   const copyTarget = useMemo(
     () =>
       activeThreadRef === null
@@ -76,10 +78,11 @@ export function HardwareKeyboardCommandProvider({
               pullRequests: activeThread?.pullRequests,
               linkedPullRequestUrl:
                 (activeThread?.linkedPullRequest ?? activeThread?.branchPullRequest)?.url ?? null,
+              hostedAppUrl: linkApp,
             },
             messages,
           ),
-    [activeThread, activeThreadRef, messages],
+    [activeThread, activeThreadRef, linkApp, messages],
   );
   const [copyFeedback, setCopyFeedback] = useState<GitActionProgress>(EMPTY_COPY_FEEDBACK);
   const copyRequestIdRef = useRef(0);

@@ -8,6 +8,7 @@ import { useGT, useMessages } from "gt-react";
 import { MessagesSquareIcon } from "lucide-react";
 import {
   formatHostedThreadLink,
+  formatThreadLink,
   guessThreadLinkRef,
   threadLinkCandidates,
   type ThreadLink,
@@ -15,7 +16,7 @@ import {
 import { unknownThreadLinkLabel } from "@t3tools/shared/threadLinksCopy";
 import { resolveLinkedThreadOpen } from "@t3tools/client-runtime/linked-thread";
 
-import { configuredHostedAppUrl } from "../../hostedPairing";
+import { copiedLinkAppUrl } from "../../hostedPairing";
 import { useThreadRefs } from "../../state/entities";
 import { readPreparedConnection } from "../../state/session";
 import { useEnvironmentConnected, useEnvironmentSaved } from "../../state/environments";
@@ -33,9 +34,15 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 /** Origins whose thread routes show as chips: this page's, the hosted app's, the message's server's. */
 export const threadLinkOrigins = (environmentId: EnvironmentId | null) => [
   window.location.origin,
-  configuredHostedAppUrl(),
+  copiedLinkAppUrl() ?? "",
   ...(environmentId ? [readPreparedConnection(environmentId)?.httpBaseUrl ?? ""] : []),
 ];
+
+/** What copying a thread chip puts into Markdown. */
+const copiedThreadLink = (ref: ScopedThreadRef, title: string) => {
+  const app = copiedLinkAppUrl();
+  return app === null ? formatThreadLink(ref, title) : formatHostedThreadLink(ref, title, app);
+};
 
 const NO_THREAD_SHELL = Atom.make<EnvironmentThreadShell | null>(null);
 const selectShellTitle = (shell: EnvironmentThreadShell | null) =>
@@ -140,7 +147,7 @@ export function MarkdownThreadLink(props: {
               />
             }
             aria-label={gt`Thread, ${{ title }}`}
-            data-markdown-copy={formatHostedThreadLink(writtenRef, title, configuredHostedAppUrl())}
+            data-markdown-copy={copiedThreadLink(writtenRef, title)}
           >
             <MessagesSquareIcon />
             <ContextChipLabel>{title}</ContextChipLabel>
@@ -160,7 +167,7 @@ export function MarkdownThreadLink(props: {
     <ThreadContextChip
       record={{ ...ref, title }}
       projectId={resolved?.metadata.projectId ?? null}
-      copyMarkdown={formatHostedThreadLink(ref, title, configuredHostedAppUrl())}
+      copyMarkdown={copiedThreadLink(ref, title)}
     />
   );
 }

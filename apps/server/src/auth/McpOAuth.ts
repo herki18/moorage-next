@@ -33,7 +33,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
-import { hostedAppUrlConfig } from "../cloud/publicConfig.ts";
+import { hasCloudPublicConfig, hostedAppUrlConfig } from "../cloud/publicConfig.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
@@ -636,7 +636,8 @@ export const layerMcpClientAuthenticator = Layer.effect(
         ),
       ),
     );
-    const connectAllowed = ManagedLimits.allowsConnect(yield* ManagedPolicy.ManagedPolicy);
+    const connectAllowed =
+      hasCloudPublicConfig && ManagedLimits.allowsConnect(yield* ManagedPolicy.ManagedPolicy);
     // Without T3 Connect the hosted app cannot reach this server; link to the origin the client used.
     const threadLinkOrigin = (request: HttpServerRequest.HttpServerRequest) =>
       connectAllowed ? hostedAppUrl : requestUrls(request).issuer;

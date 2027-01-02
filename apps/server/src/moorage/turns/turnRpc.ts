@@ -1,5 +1,6 @@
 import { type AuthEnvironmentScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type {
+  TurnsPageInput,
   TurnsSetLimitInput,
   TurnsSetOffInput,
   TurnsStopInput,
@@ -16,8 +17,8 @@ export const makeTurnRpcHandlers = Effect.fnUntraced(function* (
   const turns = yield* Turns.Turns;
   return {
     [WS_METHODS.moorageTurnsCounts]: () => turns.counts,
-    [WS_METHODS.moorageTurnsPage]: () =>
-      turns.page({ showsCommands: scopes.includes(AuthSettingsWriteScope) }),
+    [WS_METHODS.moorageTurnsPage]: ({ takesChanges = false }: TurnsPageInput) =>
+      turns.page({ showsCommands: scopes.includes(AuthSettingsWriteScope), takesChanges }),
     [WS_METHODS.moorageTurnsStop]: (input: TurnsStopInput) => turns.stop(input),
     [WS_METHODS.moorageTurnsSetOff]: (input: TurnsSetOffInput) => turns.setOff(input),
     [WS_METHODS.moorageTurnsSetLimit]: (input: TurnsSetLimitInput) => turns.setLimit(input),

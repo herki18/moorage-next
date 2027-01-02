@@ -252,6 +252,7 @@ export const make = Effect.gen(function* () {
       moorageStorage: true,
       moorageInstructions: true,
       moorageMainServer: true,
+      moorageBackups: true,
       moorageTurns: true,
       moorageMemory: true,
       moorageThreadSkills: true,

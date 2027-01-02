@@ -1,4 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
+import {
+  type WaitingInstructions,
+  waitingInstructionsOf,
+} from "@t3tools/client-runtime/moorage-products";
 import { createMoorageInstructionsEnvironmentAtoms } from "@t3tools/client-runtime/state/moorage-instructions";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
@@ -6,13 +10,14 @@ import type {
   MoorageInstructionsDecideInput,
   MoorageInstructionsOwner,
 } from "@t3tools/contracts/moorageInstructions";
+import * as Equal from "effect/Equal";
 import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
-import { useEnvironmentQuery } from "~/state/query";
+import { environmentQueryDataAtom, useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import type { ProductEntry } from "./data";
-import { send, useProductsState } from "./store";
+import { productsAtom, productsStateAtom, send, useProductsState } from "./store";
 
 export const instructionsEnvironment =
   createMoorageInstructionsEnvironmentAtoms(connectionAtomRuntime);
@@ -69,13 +74,41 @@ export const saveInstructions = (
 export const decideSuggestion = (input: MoorageInstructionsDecideInput) =>
   send(instructionsEnvironment.decide, input);
 
+const instructionsServerAtom = Atom.make((get) => {
+  const { server } = get(productsStateAtom).home;
+  return server !== null && get(answersInstructionsAtom(server.id)) === true ? server.id : null;
+});
+
+const NONE_WAIT: ReadonlyArray<WaitingInstructions> = [];
+
+const waitingInstructionsAtom = Atom.make((get) => {
+  const environmentId = get(instructionsServerAtom);
+  if (environmentId === null) return NONE_WAIT;
+  const waiting = get(
+    environmentQueryDataAtom(instructionsEnvironment.waiting({ environmentId, input: {} })),
+  );
+  return waiting === null ? NONE_WAIT : waitingInstructionsOf(get(productsAtom), waiting.owners);
+}).pipe(Atom.withEquality(Equal.equals));
+
+/** The chat reads it too, which redraws only when a suggestion comes or goes. */
+export const useWaitingInstructions = () => useAtomValue(waitingInstructionsAtom);
+
+export const suggestionHash = (id: number) => `suggestion-${id}`;
+
+/** Where a person decides on a suggestion: the settings of its Product or Project. */
+export const suggestionPlace = (owner: WaitingInstructions, id: number | undefined) =>
+  ({
+    to: "/settings/products",
+    search: {
+      product: owner.product,
+      productProject: owner.kind === "project" ? owner.slug : undefined,
+    },
+    hash: id === undefined ? "" : suggestionHash(id),
+  }) as const;
+
 /** How many suggestions wait for a person on a Product, its Projects included, or on a Project. */
 export function useWaitingSuggestions() {
-  const { environmentId } = useInstructionsHome();
-  const { data } = useEnvironmentQuery(
-    environmentId === null ? null : instructionsEnvironment.waiting({ environmentId, input: {} }),
-  );
-  const owners = data?.owners ?? [];
+  const owners = useWaitingInstructions();
   const on = (kind: "product" | "project", slug: string) =>
     owners.find((owner) => owner.kind === kind && owner.slug === slug)?.count ?? 0;
   return {

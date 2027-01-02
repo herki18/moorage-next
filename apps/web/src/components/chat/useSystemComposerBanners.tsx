@@ -30,6 +30,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { isElectron } from "../../env";
+import { useInstructionsSuggestionBanner } from "~/moorage/products/InstructionsSuggestionBanner";
 import { useSkillSuggestionBanner } from "~/moorage/skills/SkillSuggestionBanner";
 import { useHeldMessageBanner } from "~/moorage/updates/HeldMessageBanner";
 import { refusedUpdateReason, serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
@@ -175,6 +176,10 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
   const versionMismatchDesktopAppUpdate = supportsDesktopAppUpdate(serverConfig);
   const heldMessageBanner = useHeldMessageBanner(activeThreadEnvironmentId, activeThreadId);
   const skillSuggestionBanner = useSkillSuggestionBanner(activeThreadEnvironmentId, activeThreadId);
+  const instructionsSuggestionBanner = useInstructionsSuggestionBanner(
+    activeThreadEnvironmentId,
+    activeThreadId,
+  );
   const serverUpdateState = useAtomValue(
     serverEnvironment.updateStateAtom(serverUpdateEnvironmentId),
   );
@@ -333,6 +338,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     }
     if (heldMessageBanner) items.push(heldMessageBanner);
     if (skillSuggestionBanner) items.push(skillSuggestionBanner);
+    if (instructionsSuggestionBanner) items.push(instructionsSuggestionBanner);
     if (autoBalanceUpdateBanner) items.push(autoBalanceUpdateBanner);
     return items;
   })() as ComposerBannerStackItem[];

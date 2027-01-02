@@ -18,17 +18,38 @@ import { dragText } from "./artifactFiles";
 
 // Keep the Products store out of this file: it starts reading as it loads, and every message loads this.
 
-/** Opens an artifact beside its thread, in the place of the one that is open. */
+interface Named {
+  readonly number: number;
+  readonly title?: string;
+}
+
+/**
+ * Opens an artifact beside its thread, in the place of the tab it was chosen in, else of the one
+ * that is open. One that has a tab of its own is shown there.
+ */
 export function openThreadArtifact(
   threadRef: ScopedThreadRef,
-  { number, title = "Artifact" }: { readonly number: number; readonly title?: string },
+  { number, title = "Artifact" }: Named,
+  chosenIn?: string,
 ) {
   const store = useRightPanelStore.getState();
-  const open = selectThreadRightPanelState(store.byThreadKey, threadRef).surfaces.find(
-    (surface) => surface.kind === "moorage" && surface.view === "artifact",
-  );
-  store.openMoorage(threadRef, moorageSurface("artifact", String(number), title), open?.id);
+  const { surfaces, activeSurfaceId } = selectThreadRightPanelState(store.byThreadKey, threadRef);
+  const surface = moorageSurface("artifact", String(number), title);
+  const open = surfaces.filter((entry) => entry.kind === "moorage" && entry.view === "artifact");
+  const replaced = open.some(({ id }) => id === surface.id)
+    ? undefined
+    : (chosenIn ?? (open.find(({ id }) => id === activeSurfaceId) ?? open[0])?.id);
+  store.openMoorage(threadRef, surface, replaced);
 }
+
+/** Opens an artifact in a tab of its own, beside the one that is open. */
+export const openArtifactInTab = (
+  threadRef: ScopedThreadRef,
+  { number, title = "Artifact" }: Named,
+) =>
+  useRightPanelStore
+    .getState()
+    .openMoorage(threadRef, moorageSurface("artifact", String(number), title));
 
 /** Opens an artifact known only by its number, such as a citation's, under its own name. */
 export async function openNumberedArtifact(threadRef: ScopedThreadRef, number: number) {

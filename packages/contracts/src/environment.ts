@@ -322,6 +322,11 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    */
   moorageCopies: Schema.optionalKey(Schema.Array(Schema.String)),
   /**
+   * Moorage Next: takes backups of a linked main server's lists. One that keeps Products also makes
+   * them and answers `moorage.backups.status`.
+   */
+  moorageBackups: Schema.optionalKey(Schema.Boolean),
+  /**
    * Moorage Next: its agents ask a linked main server for Work Items, skills and instructions, and
    * one that keeps Products answers them.
    */

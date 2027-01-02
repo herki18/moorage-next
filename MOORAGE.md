@@ -104,6 +104,15 @@ fork's file.
   built, so upstream's files and the tests that name T3 Code's merge unchanged. A build stops when
   upstream has changed one of those lines, also the desktop app's; fix the list there, never the check. A server run from
   source (`vp run dev`, `node src/bin.ts`) still has T3 Code's names.
+- T3 Connect and the hosted app are T3's, and nothing of ours may use them. The server, `apps/web`
+  and `apps/mobile` have T3 Connect off unless a build is given one (`docs/operations/02_connect-setup.md`;
+  never build with T3 Code's `.env.example`). T3 Code writes its own values into `apps/mobile-nitro`:
+  `src/cloud/config.ts` there now reads what `bundler/connectConfig.ts` puts in, and `HAS_CONNECT` hides
+  the sign-in without it. On a conflict keep our `config.ts`, and after a sync look for a new use of it.
+- Links never open `app.t3.codes`. Pairing links open the address itself (`hostedAppUrl: null`), and
+  copied thread and prompt links open the page's own address (`copiedLinkAppUrl` in
+  `apps/web/src/hostedPairing.ts`), on the phones the thread's server (`moorage/copiedLinkApp.ts`).
+  `packages/shared/src/moorageThreadLinks.ts` makes them paste as chips. Links copied before still work.
 - What Windows shows of the server and its resource monitor (Task Manager, firewall questions, file
   properties): `build-release.sh` puts our name, version and icon into both programs with
   `scripts/moorage-next/windows-details.ts`, as the server is Node's `node.exe` and would say Node.js.
@@ -173,12 +182,20 @@ fork's file.
   computer's `notes.md`, which `guide` prints. The prompt only says that the guide exists, and only
   if the installed stand-in has one when the server starts: update the queue before the server.
 - `turn` (`native/turn`): heavy commands wait until the computer has room, without a service. Its rules
-  are at the top of `line.rs` and `os.rs`. `build-release.sh` puts it in the Linux archive, and the
+  are at the top of `line.rs` and `os.rs`. `build-release.sh` puts it in both archives, and the
   server places it in `<data>/runtime/turn/bin` at its own start
   (`apps/server/src/moorage/turnRuntime.ts`, called in `serverStartup.ts`), because the launcher that
-  installs an update may be too old to know it. Its files are the interface: `ID.json`,
+  installs an update may be too old to know it. Windows replaces no program that runs, so there the
+  old one is moved to a folder beside it and removed at a later start. It must still be called
+  `turn.exe`: that name is how the page and other commands know that a command lives. Its files are the interface: `ID.json`,
   `history.jsonl`, `settings.json` and `off` are read by servers of other versions, so fields are
-  only added. A `turn` under test must run in a systemd scope of its own and with a private
+  only added. A command whose caller was killed while it waited can't write its own line in the
+  history, so the next one that looks, or one that runs, does. `history.jsonl` must hold no arguments, which may be
+  secrets: `program.rs` looks behind `timeout` and the like only where it is sure what a word is.
+  Agents get `T3CODE_PROJECT_ID` through the runtime policy, and `known` in `settings.json` has the
+  folder for it, because only `turn` itself can hold a copy of a project to that project's limits. Cursor, OpenCode 2
+  and external OpenCode servers don't take that environment.
+  A `turn` under test must run in a systemd scope of its own and with a private
   `TURN_HOME`: an early one ended the agent that ran its tests.
 - Worker limits (`apps/server/src/moorage/agentWorkers.ts`, the `agentWorkers` setting): variables
   that agents inherit from the server. Calls to it are in `process/agentScope.ts`, the Codex
@@ -219,7 +236,10 @@ fork's file.
   `BuildsRouteScreen.tsx` and `BuildsScreen.tsx` on the phones). What a line of its lists says, their
   order and what is folded are in `moorageLines.ts`, once for all apps; a `PageLines.tsx` per app only
   draws them. The mark on Storage asks for a brief page, which looks at the disks and measures
-  nothing. The server watches `turn`'s files and
+  nothing. What only the system knows about a
+  command, such as its memory, comes from `turnSystem.ts` for Linux and `windowsTurns.ts` for Windows.
+  Whoever opens the job of a command there must close it at once: the command ends with the last
+  handle to it. The server watches `turn`'s files and
   starts no program to look; it reads nothing while nobody has the page or the button's count open.
   The `turnLimits` setting and each project's `turnLimits` override are the authority, and the server
   writes them to `~/.config/turn/settings.json`. That file is one per computer and names its owner in
@@ -230,7 +250,8 @@ fork's file.
   file's `version` when adding a field to it: a server leaves a higher one alone, and would drop a
   field it doesn't know. Only a file that has the new field needs the higher version: `memory`, the
   limit for all commands together, makes it 2, so without that limit an older server still keeps it.
-  Such a server drops `memory` from the setting; where it is absent, not null, the file has it. Clones count as one project by
+  Such a server drops `memory` from the setting; where it is absent, not null, the file has it.
+  `known` needs no higher version: the server that knows it writes it again. Clones count as one project by
   `repositoryGroupingKeyOf`: `canonicalKey` alone gives a fork's clones T3 Code's address or the
   fork's, depending on `gh repo set-default`. The older queue's `builds.*` calls stay for older apps,
   and its content is in the `OlderBuildQueue.tsx` files, which go when that queue goes.
@@ -284,7 +305,13 @@ fork's file.
   server logs that they joined their jobs only after their start. Muse and GitHub Copilot are such
   providers: their SDKs start the program themselves, on the server's own thread.
   Windows reports a refusal once in a process's life, so each refused process is remembered until it
-  exits.
+  exits. Limits alone don't keep the computer going: what other programs leave free varies by more
+  than a type check needs, and a limit that followed it would refuse memory to innocent agents. So
+  `windowsMemoryKills.ts` ends the largest command when little is free. Programs that Windows starts
+  on an agent's behalf (Python from the Microsoft Store) are in a job of Windows' own and can't join
+  the agent's. They keep the agent's process as their parent, are found by that, and get a job each.
+  Windows reuses pids within a second, and joining a job means ending with the agent: a parent counts
+  only while an open handle proves which process it was, or for a program of an installed package.
 - Artifacts, the server's side. Ours alone: `apps/server/src/moorage/`,
   `packages/contracts/src/moorageArtifacts.ts` and
   `packages/client-runtime/src/state/moorageArtifacts.ts`. T3 Code's files hold a few lines each:
@@ -497,6 +524,10 @@ fork's file.
     leaves them out and no app keeps them on its device, since people may write there what should not
     lie on every phone. T3 Code's files hold a line or two each: `threadDetailsItems.ts` and
     `ThreadDetailsPanel.tsx` (the row), `settingsSearch.ts`, and the same wiring files as Products.
+  - `moorage.instructions.waiting` names the thread of every suggestion, never its text, so the notice
+    in that thread (`InstructionsSuggestionBanner.tsx`) costs the chat one small read. Its T3 Code
+    lines are beside those of the skills notice, in `useSystemComposerBanners.tsx` and
+    `ChatComposer.tsx`.
   - Agents read and suggest them with `instructions_read` and `instructions_suggest`
     (`moorage/instructions/agent/`), offered with the Work tools and named in their rules text, also
     on a linked computer. A
@@ -552,6 +583,32 @@ fork's file.
   shows as "needs a newer version" instead of failing in its threads. A receiver takes copies from one home at a time and holds them only
   while that link is live. Digests decide what is sent, never version numbers, so a home restored
   from a backup is still right. No tool of an agent reaches any of it.
+- The daily backup (`apps/server/src/moorage/backups/`). `BackupSets.ts` saves, checks and restores
+  one set and knows nothing of a schedule or a link, so that moving the main server can use it.
+  `Backups.ts` runs it once a day on the server that keeps Products and sends the newest to one linked
+  computer, where `ReceivedBackups.ts` keeps it. How a person puts one back is in
+  `docs/user/restore-backup.md`.
+  - A set is the three databases of the lists and a manifest, which is written last. All read
+    transactions begin before the first copy, Products' last, so what an item or a skill names is in it.
+    A new database of the lists goes into `MOORAGE_BACKUP_DATABASES`, and the manifest's `format` up.
+  - `restore` takes a table with any row for somebody's data, except those in `OWN_ROWS`, which a new
+    server fills itself. A step that seeds a table adds it there.
+  - A restore is decided by `restoring/ready.json`, and then the next start finishes it, before each
+    of the databases opens (`finishRestore`), whatever stopped. With nobody using the lists it moves
+    the files. With a server using them (`replaceOpenLists.ts`) it holds the write lock of all three,
+    replaces every row, decides, and commits; `user_version` tells which of them have it. It copies
+    rows and not pages with SQLite's `backup()`, which can't hold a lock on all three meanwhile.
+  - Nobody hears of such a restore from a store's own changes. A store that tells the apps or keeps
+    something in memory registers with `onListsReplaced`.
+  - Whoever restores over lists that are in use must keep others from starting a change meanwhile:
+    one that waits for the lock is saved into the new lists.
+  - The receiver checks only that all bytes are there. It may be older than the main server, and a
+    backup it could not open itself is still one.
+  - A received backup stays when the link ends, as that may be the day it is for. They lie in a folder
+    of the main server's permanent id, so another server's never push them out.
+  - One computer gets them and keeps that job while it is off, until it has had no new one for
+    `MOORAGE_BACKUP_AWAY_MS`. Then the first other one that takes a backup has the job for good.
+    `receiversOf` says in which order they are asked, and `sendIfDue` when to go on to the next.
 - Work Items, Milestones and Goals, a part of their own, kept on the server that keeps Products
   (the same rule, `products/home.ts`) and apart from it: a Work failure leaves Products and
   Artifacts on. Ours alone: `apps/server/src/moorage/work/`, `packages/contracts/src/moorageWork.ts`,
@@ -799,6 +856,9 @@ Moorage Next keeps its own data beside T3 Code's, in the same state folder (`use
 - `moorage/artifacts`, one copy of every kept file, named by its SHA-256. T3 Code deletes from its own
   folders, so a record never points there. A file goes only when the bin is emptied and nothing else
   uses it.
+
+- `moorage/backups`, the daily backups of a main server's lists, and `moorage/backups-received`, those
+  another main server left here (The daily backup, below).
 
 Back up all of them together, with the server stopped. The backup an update makes holds every
 `moorage*.sqlite` beside `statev2.sqlite`, but not `moorage/artifacts`, which no update changes. The

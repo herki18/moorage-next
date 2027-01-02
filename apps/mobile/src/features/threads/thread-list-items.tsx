@@ -135,6 +135,7 @@ import { useThreadPr } from "../../state/use-thread-pr";
 import { ThreadSwipeable, type ThreadSwipeAccessibility } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
+import { copiedLinkApp } from "../../moorage/copiedLinkApp";
 import { askToSaveAsSkill, useCanSaveAsSkill } from "../../moorage/saveAsSkill";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import {
@@ -2304,7 +2305,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         const target = threadChipCopyTarget(
           { environmentId: thread.environmentId, threadId: thread.id },
           thread.title,
-          undefined,
+          copiedLinkApp(thread.environmentId),
           m,
         );
         void copyThreadReference(target).then((didCopy) => {

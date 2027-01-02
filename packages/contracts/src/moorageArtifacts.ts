@@ -132,6 +132,10 @@ const MoorageArtifactSummaryFields = {
   removedAt: Schema.NullOr(IsoDateTime),
   /** Snaps only; null while it is open. Left out by a server from before Snaps could be fixed. */
   fixed: Schema.optionalKey(Schema.NullOr(MoorageSnapFixed)),
+  /** Left out for one that was never made again, and by older servers. */
+  version: Schema.optionalKey(PositiveInt),
+  /** Comments on it that are not resolved. Older servers omit it. */
+  openComments: Schema.optionalKey(NonNegativeInt),
 };
 
 export const MoorageArtifactSummary = Schema.Struct(MoorageArtifactSummaryFields);
@@ -286,7 +290,7 @@ export const MoorageArtifactsSubscribeInput = Schema.Struct({});
 /** Sent once on subscribing and after each change; the page then asks again for what it shows. */
 export const MoorageArtifactsChange = Schema.Struct({
   revision: NonNegativeInt,
-  /** Only these artifacts changed, and no list: `revision` is the list's, as before. */
+  /** Only these artifacts changed. A list changed with them only when `revision` is a new one. */
   artifacts: Schema.optionalKey(Schema.Array(MoorageArtifactNumber)),
 });
 export type MoorageArtifactsChange = typeof MoorageArtifactsChange.Type;

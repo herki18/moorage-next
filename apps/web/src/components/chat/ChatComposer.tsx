@@ -443,6 +443,7 @@ import {
   useSubmitAfterPreparingImages,
 } from "./preparingComposerImages";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
+import { INSTRUCTIONS_SUGGESTIONS_BANNER_ID } from "~/moorage/products/InstructionsSuggestionBanner";
 import { SKILL_SUGGESTIONS_BANNER_ID } from "~/moorage/skills/SkillSuggestionBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
@@ -3794,6 +3795,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         (item) =>
           item.id === HELD_COMPOSER_SEND_BANNER_ID ||
           item.id === SKILL_SUGGESTIONS_BANNER_ID ||
+          item.id === INSTRUCTIONS_SUGGESTIONS_BANNER_ID ||
           (item.group === "environment" &&
             (item.variant === "error" || item.variant === "warning")),
       )
