@@ -1,7 +1,8 @@
 /* oxlint-disable t3code/no-untranslated-copy -- prototype copy, English only */
+import { groupByFeature } from "@t3tools/client-runtime/moorage-work-shapes";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { BoxesIcon, PlusIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useDeferredValue, useEffect, useEffectEvent, useState } from "react";
 
 import { openCommandPalette } from "~/commandPaletteBus";
 import { PageEmptyState } from "~/components/PageEmptyState";
@@ -27,8 +28,9 @@ import { PageItemPanel } from "../panel/PageItemPanel";
 import { useMayChangeWork } from "../panel/workActions";
 import { NewItemDialog } from "../panel/WorkDialogs";
 import { useItemPlace } from "../panel/PagePanel";
-import { itemName, itemOfNumber, keyOfNumber } from "../panel/workItem";
+import { itemKey, itemName, itemOfNumber, keyOfNumber } from "../panel/workItem";
 import { KIND_ICON } from "../shared/look";
+import type { WorkGroup } from "../shared/WorkGroupToggle";
 import { filterWork, type WorkFilter, type WorkKind } from "../shared/workFilter";
 import {
   nextWorkSort,
@@ -114,28 +116,32 @@ export function ProjectPage({
     return loading ? null : (
       <Navigate to="/products/$projectSlug" params={{ projectSlug: ALL_SCOPE }} replace />
     );
-  return <ProjectPageFor key={projectSlug} scope={scope} address={address} />;
+  // Made here, so what the page itself changes, such as each key of a search, keeps the same rows.
+  const work = workOf(scope.projects);
+  return <ProjectPageFor key={projectSlug} scope={scope} work={work} address={address} />;
 }
 
 function ProjectPageFor({
   scope,
+  work: { allRows, milestones },
   address,
 }: {
   readonly scope: WorkScope;
+  readonly work: ReturnType<typeof workOf>;
   readonly address: ProjectSearch;
 }) {
   const { projects, slug } = scope;
   const view = address.view ?? "work";
   const filter: WorkFilter = address.filter ?? "open";
-  const kinds = address.kind ?? [];
-  const sort = readWorkSort(address.sortBy);
+  const group = address.group ?? null;
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
+  // The field shows each key at once, and a list of hundreds of rows follows.
+  const shownQuery = useDeferredValue(query);
   const [pending, setPending] = useState<Pending | null>(null);
   const [adding, setAdding] = useState(false);
   const mayChange = useMayChangeWork();
   const { workLoading, workError } = useProductsState();
-  const { allRows, milestones } = workOf(projects);
   const products = useProducts();
   const openKey = address.item === undefined ? null : keyOfNumber(products, address.item);
   const { handleNewThread } = useHandleNewThread();
@@ -151,8 +157,20 @@ function ProjectPageFor({
   const chooseItem = useEffectEvent((row: WorkRowView) => item.choose(row));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lists that open items through the panel's ref, such as a Milestone's, reach this page's address from outside React
   useEffect(() => registerPageOpener((row) => chooseItem(row)), []);
+  // Below the hooks: made above them, React Compiler keeps none of what follows.
+  const kinds = address.kind ?? [];
+  const sort = readWorkSort(address.sortBy);
   const sorted = sortWork(allRows, sort);
-  const shown = filterWork(sorted, filter, query, kinds);
+  const shown = filterWork(sorted, filter, shownQuery, kinds);
+  // A heading keeps the list's own row while the search changes, so its count is not made again.
+  const rowOfKey = group === null ? null : new Map(allRows.map((row) => [itemKey(row), row]));
+  const groups =
+    rowOfKey === null
+      ? null
+      : groupByFeature(shown).map(({ head, rows }) => ({
+          head: head && (rowOfKey.get(itemKey(head)) ?? head),
+          rows,
+        }));
   // An address that names one never shows another: without it, the page says that it is gone.
   const milestone =
     (address.milestone === undefined
@@ -165,7 +183,8 @@ function ProjectPageFor({
     ) ?? null;
   /** What the arrows of an open item walk: the list beside it. */
   const listed = {
-    work: () => shown,
+    work: () =>
+      groups?.flatMap(({ head, rows }) => (head === null ? rows : [head, ...rows])) ?? shown,
     goals: () => (goal ? goalRows(goal, scope) : []),
     milestones: () =>
       milestone
@@ -195,6 +214,7 @@ function ProjectPageFor({
         filter: address.filter,
         kind: address.kind,
         sortBy: address.sortBy,
+        group: address.group,
         // An item over the list would hide what was just chosen.
         item: place?.covers ? undefined : address.item,
         ...next,
@@ -207,10 +227,12 @@ function ProjectPageFor({
     query,
     kinds,
     sort,
+    group,
     onQuery: setQuery,
     onFilter: (next: WorkFilter) => list({ filter: next === "open" ? undefined : next }),
     onKinds: (next: ReadonlyArray<WorkKind>) => list({ kind: next.length > 0 ? next : undefined }),
     onSort: (key: WorkSortKey) => list({ sortBy: writeWorkSort(nextWorkSort(sort, key)) }),
+    onGroup: (next: WorkGroup) => list({ group: next ?? undefined }),
   };
 
   const newThread = () => {
@@ -275,7 +297,9 @@ function ProjectPageFor({
         projects={projects}
         open={adding}
         onClose={() => setAdding(false)}
-        onMade={(_project, number) => show({ sortBy: address.sortBy, item: number })}
+        onMade={(_project, number) =>
+          show({ sortBy: address.sortBy, group: address.group, item: number })
+        }
       />
 
       <div className="relative flex min-h-0 flex-1">
@@ -295,6 +319,8 @@ function ProjectPageFor({
               loading={workLoading}
               error={workError}
               shown={shown}
+              groups={groups}
+              shownQuery={shownQuery}
               selected={openKey}
               onOpen={item.choose}
             />

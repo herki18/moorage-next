@@ -14600,6 +14600,7 @@
   "55e03b0bb0635bec": "Błędy",
   "87887ca0721a55ff": "Rodzaj",
   "d912dcb32fa08ba6": [["count", "plural", { "few": [["count"], " rodzaje"], "many": [["count"], " rodzajów"], "one": [["count"], " rodzaj"], "other": [["count"], " rodzaju"] }]],
+  "cbb618d82a1a7776": "Grupuj według funkcji",
   "be2cf7354c77a8dd": "posortowano malejąco",
   "5263a898435f5cc2": "posortowano rosnąco",
   "5545cfa52f712b54": "ID, od najniższego",

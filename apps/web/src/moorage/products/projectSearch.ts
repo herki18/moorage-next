@@ -28,6 +28,8 @@ export interface ProjectSearch {
   readonly kind?: ReadonlyArray<WorkKind> | undefined;
   /** The order of the Work list or a Milestone's items, such as `-priority`. Absent is the latest change first. */
   readonly sortBy?: string | undefined;
+  /** What the Work list's items stand under. Absent is one list. */
+  readonly group?: "feature" | undefined;
   /** The open item. */
   readonly item?: number | undefined;
 }
@@ -61,6 +63,7 @@ export function readProjectSearch(raw: Record<string, unknown>): ProjectSearch {
     filter: filter === "open" ? undefined : filter,
     kind,
     sortBy,
+    group: raw.group === "feature" ? "feature" : undefined,
     item,
   };
 }

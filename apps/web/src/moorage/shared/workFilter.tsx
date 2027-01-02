@@ -62,15 +62,16 @@ export function filterWork(
   const needle = query.trim().toLowerCase();
   return rows.filter((row) => {
     if (kinds.length > 0 && !kinds.includes(row.kind)) return false;
+    // Before the status, which walks a Feature's whole Project, on every key typed.
+    if (
+      needle !== "" &&
+      !String(row.number).startsWith(needle) &&
+      !row.title.toLowerCase().includes(needle)
+    )
+      return false;
     const { key } = itemStatus(row);
     const finished = key === "done" || key === "rejected";
-    const kept = filter === "open" ? !finished : filter === "finished" ? finished : key === filter;
-    return (
-      kept &&
-      (needle === "" ||
-        String(row.number).startsWith(needle) ||
-        row.title.toLowerCase().includes(needle))
-    );
+    return filter === "open" ? !finished : filter === "finished" ? finished : key === filter;
   });
 }
 

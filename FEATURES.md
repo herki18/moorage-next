@@ -115,12 +115,15 @@ and desktop app.
   Bug 10461, [#46](https://github.com/herki18/moorage-next/pull/46))
 - Merged work that does not work goes back to In progress with your reason, on the web, on the phone
   or by an agent you ask, and is Merged again once new work lands. (Bug 10463)
-- A Work Item says what is happening, what it needs from you and the proof for each acceptance line,
-  and shows where its thread and pull request are. (moorage#7012,
-  [#2](https://github.com/herki18/moorage-next/pull/2))
+- A Work Item opens on an Overview, which says what is happening, what it needs from you, the proof
+  for each acceptance line, the newest note, and where its thread and pull request are. What it is
+  and everything that happened to it have tabs of their own, on the web and on the phone.
+  (moorage#7012, Story 10200, [#2](https://github.com/herki18/moorage-next/pull/2))
 - The Work list sorts by any column and narrows to Epics, Features, Stories or Bugs, and so does a
   Milestone's list. (moorage#7041, Story 10000, [#20](https://github.com/herki18/moorage-next/pull/20),
   [#30](https://github.com/herki18/moorage-next/pull/30))
+- The Work list shows each item's Feature and can be grouped by it, on the web and on the phone.
+  (Story 10200)
 - A Milestone counts only finished items and shows the same rows as the Work list. (moorage#7019,
   [#2](https://github.com/herki18/moorage-next/pull/2))
 - A Goal page shows whether a Goal is getting better; Goals can't yet be made or measured in the

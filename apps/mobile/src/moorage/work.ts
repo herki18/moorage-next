@@ -53,11 +53,18 @@ const scopeAtom = Atom.make<{ readonly slug: string; readonly view: WorkView }>(
   view: "items",
 }).pipe(Atom.keepAlive);
 
+const groupedAtom = Atom.make(false).pipe(Atom.keepAlive);
+
 const sectionAtom = Atom.make<WorkSection>("work").pipe(Atom.keepAlive);
 
 /** The scope and view the Work tab shows, kept while other tabs are open. */
 export function useWorkScope() {
   return useAtom(scopeAtom);
+}
+
+/** Whether the Work tab lists its items under their Features, kept while other tabs are open. */
+export function useWorkGrouped() {
+  return useAtom(groupedAtom);
 }
 
 /** Whether the Work tab is currently showing Work items/milestones or Moorage Skills. */

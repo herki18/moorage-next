@@ -13448,6 +13448,7 @@
   "55e03b0bb0635bec": "Buggar",
   "87887ca0721a55ff": "Typ",
   "d912dcb32fa08ba6": [["count", "plural", { "one": [["count"], " typ"], "other": [["count"], " typer"] }]],
+  "cbb618d82a1a7776": "Gruppera efter funktion",
   "be2cf7354c77a8dd": "sorterat fallande",
   "5263a898435f5cc2": "sorterat stigande",
   "5545cfa52f712b54": "ID, lägsta först",

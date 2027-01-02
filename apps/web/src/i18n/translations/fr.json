@@ -13775,6 +13775,7 @@
   "55e03b0bb0635bec": "Bugs",
   "87887ca0721a55ff": "Type",
   "d912dcb32fa08ba6": [["count", "plural", { "one": [["count"], " type"], "other": [["count"], " types"] }]],
+  "cbb618d82a1a7776": "Regrouper par fonctionnalité",
   "be2cf7354c77a8dd": "tri décroissant",
   "5263a898435f5cc2": "tri croissant",
   "5545cfa52f712b54": "ID, plus petit d’abord",

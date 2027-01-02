@@ -275,6 +275,110 @@ export function countUnder(rows: ReadonlyArray<WorkRow>) {
   return { done: left.filter((row) => row.state === "done").length, total: left.length };
 }
 
+/** A note the server writes by itself when an item's words change. It says nothing about the work. */
+const AUTOMATIC_NOTE = /^Changed the [a-z ]+(?:, the [a-z ]+)*(?: and the [a-z ]+)?\.$/;
+
+/** What somebody last noted on an item, which says more about where it stands than its state does. */
+export const newestNote = ({ record }: Pick<WorkRow, "record">): WorkEvent | undefined =>
+  record.events?.find(
+    ({ kind, words }) => kind === "note" && !!words?.trim() && !AUTOMATIC_NOTE.test(words),
+  );
+
+const NOTE_LINES = 6;
+const NOTE_LENGTH = 280;
+
+/** The start of a long note, ended at a word. One that is only a little longer stays whole. */
+export function shortNote(text: string) {
+  const lines = text.trim().split("\n");
+  const cut = lines.length > NOTE_LINES + 2;
+  const start = (cut ? lines.slice(0, NOTE_LINES) : lines).join("\n");
+  if (start.length > NOTE_LENGTH * 1.3)
+    return `${start.slice(0, NOTE_LENGTH).replace(/\s+\S*$/, "")}…`;
+  return cut ? `${start.trimEnd()}…` : text;
+}
+
+const EVENT_TITLE: Readonly<Record<WorkEvent["kind"], string>> = {
+  filed: "Filed",
+  accepted: "Accepted",
+  started: "Started",
+  stopped: "Back to Ready",
+  "sent-back": "Back to In progress",
+  "pull-request": "Opened pull request",
+  note: "Note",
+  spec: "Changed a rule",
+  merged: "Merged",
+  "on-dev": "Put on dev",
+  released: "Released",
+  done: "Confirmed and marked done",
+  rejected: "Rejected",
+};
+
+/** What happened, as the history of an item names it. */
+export function workEventTitle(event: WorkEvent) {
+  const title = EVENT_TITLE[event.kind];
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- prototype copy, English only
+  if (event.byWorkOnIt) return `${title} by Work on it`;
+  if (event.kind === "pull-request") return `${title} ${event.pullRequest}`;
+  if (event.kind !== "merged") return title;
+  if (event.pullRequest) return `${title} pull request ${event.pullRequest}`;
+  return event.commit ? `${title} as commit ${event.commit}` : title;
+}
+
+/** What was said with it. A decision keeps the words it was made with, so those are quoted. */
+export const workEventWords = ({ kind, words }: WorkEvent) =>
+  words && (kind === "accepted" || kind === "rejected" || kind === "done") ? `“${words}”` : words;
+
+/** A row with the Project its number is looked up in, as every Work list keeps it. */
+type ListedRow = WorkRow & { readonly project: ProjectEntry };
+
+const featuresOf = new WeakMap<ReadonlyArray<WorkRow>, ReadonlyMap<number, WorkRow>>();
+
+/** The Feature a Story or Bug is under. The lookup is made once per list, for lists of thousands. */
+export function featureOf(row: ListedRow): ListedRow | undefined {
+  if (row.record.feature === undefined) return undefined;
+  const { items } = row.project;
+  let features = featuresOf.get(items);
+  if (features === undefined) {
+    features = new Map(
+      items.flatMap((item) => (item.kind === "feature" ? [[item.number, item] as const] : [])),
+    );
+    featuresOf.set(items, features);
+  }
+  const feature = features.get(row.record.feature);
+  return feature && { ...feature, project: row.project };
+}
+
+export interface FeatureGroup {
+  /** The Feature, or an Epic, that heads the group. Null over the items without a Feature. */
+  readonly head: ListedRow | null;
+  readonly rows: ReadonlyArray<ListedRow>;
+}
+
+/**
+ * A list's rows under their Features, each row once. A group stands where its first row stood, so
+ * the list's order carries over, and the items without a Feature come last. A Feature heads its group
+ * also when the list's filter left it out; an Epic heads one of its own, without rows.
+ */
+export function groupByFeature(rows: ReadonlyArray<ListedRow>): ReadonlyArray<FeatureGroup> {
+  const groups = new Map<string, { head: ListedRow; rows: Array<ListedRow> }>();
+  const loose: Array<ListedRow> = [];
+  for (const row of rows) {
+    const planning = row.kind === "epic" || row.kind === "feature";
+    const head = planning ? row : featureOf(row);
+    if (head === undefined) {
+      loose.push(row);
+      continue;
+    }
+    const key = `${head.project.slug}:${head.number}`;
+    let group = groups.get(key);
+    if (group === undefined) groups.set(key, (group = { head, rows: [] }));
+    if (!planning) group.rows.push(row);
+  }
+  return loose.length === 0
+    ? [...groups.values()]
+    : [...groups.values(), { head: null, rows: loose }];
+}
+
 /** The scope over every Project. */
 export const ALL_SCOPE = "all";
 

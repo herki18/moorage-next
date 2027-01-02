@@ -2,9 +2,13 @@
 import { LegendList } from "@legendapp/list/react-native";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
 import {
+  featureOf,
   findWorkScope,
+  groupByFeature,
   isOpenWork,
+  type FeatureGroup,
   type Milestone,
+  type ProductEntry,
   type ProjectEntry,
   type WorkRow,
 } from "@t3tools/client-runtime/moorage-work-shapes";
@@ -31,9 +35,9 @@ import { NativeScrollView } from "../native/NativeScrollViewMarker";
 import { useProducts } from "./products";
 import { SkillsScreen } from "./SkillsScreen";
 import { useSkillsHome, useSkillsList } from "./skillsServer";
-import { MilestoneRowView, WorkRowView } from "./WorkRows";
+import { FeatureHeadingView, MilestoneRowView, WorkRowView } from "./WorkRows";
 import { WorkTitle } from "./WorkTitle";
-import { useWorkScope, useWorkSection, workInScope } from "./work";
+import { useWorkGrouped, useWorkScope, useWorkSection, workInScope, type WorkView } from "./work";
 
 /** Merged, On dev and Released wait for the person's check before they are Done. */
 const TO_CHECK: ReadonlyArray<WorkRow["state"]> = ["landed", "on_dev", "released"];
@@ -62,13 +66,84 @@ function openItemKey(state: {
 }
 
 type Entry =
-  | { readonly key: string; readonly project: ProjectEntry; readonly row: WorkRow }
   | {
+      readonly kind: "item";
+      readonly key: string;
+      readonly project: ProjectEntry;
+      readonly row: WorkRow;
+    }
+  | {
+      readonly kind: "heading";
+      readonly key: string;
+      readonly head: FeatureGroup["head"];
+      readonly count: number;
+    }
+  | {
+      readonly kind: "milestone";
       readonly key: string;
       readonly project: ProjectEntry;
       readonly milestone: Milestone;
       readonly members: ReadonlyArray<WorkRow>;
     };
+
+type Listed = Pick<Extract<Entry, { kind: "item" }>, "project" | "row">;
+
+const itemEntry = ({ project, row }: Listed): Entry => ({
+  kind: "item",
+  key: `${project.slug}:${row.number}`,
+  project,
+  row,
+});
+
+/** Each Feature as a heading, then its items. */
+const groupedEntries = (rows: ReadonlyArray<Listed>): ReadonlyArray<Entry> =>
+  groupByFeature(rows.map(({ project, row }) => ({ ...row, project }))).flatMap((group) => [
+    {
+      kind: "heading",
+      // As an item's key: a Feature is never also a row of its own here.
+      key: group.head === null ? "no-feature" : `${group.head.project.slug}:${group.head.number}`,
+      head: group.head,
+      count: group.rows.length,
+    },
+    ...group.rows.map((row) => itemEntry({ project: row.project, row })),
+  ]);
+
+/**
+ * What the list shows, and how many items each state has. One call with plain values, so that the
+ * compiler keeps its answer: with a hook between the steps, every render would sort and group anew.
+ */
+function listWork(
+  products: ReadonlyArray<ProductEntry>,
+  slug: string,
+  view: WorkView,
+  state: (typeof STATES)[number]["key"],
+  query: string,
+  grouped: boolean,
+): { readonly entries: ReadonlyArray<Entry>; readonly counts: ReadonlyArray<number> } {
+  const work = workInScope(products, slug);
+  if (view === "milestones")
+    return {
+      counts: [],
+      entries: work.milestones
+        .filter((entry) => entry.milestone.title.toLowerCase().includes(query))
+        .map((entry) => ({
+          kind: "milestone",
+          key: `${entry.project.slug}:${entry.milestone.key}`,
+          ...entry,
+        })),
+    };
+  const open = work.rows.filter((entry) => isListed(entry.row));
+  const { shows } = STATES.find((entry) => entry.key === state)!;
+  const matching = open.filter(
+    ({ row }) =>
+      shows(row) &&
+      (String(row.number).startsWith(query) || row.title.toLowerCase().includes(query)),
+  );
+  return {
+    counts: STATES.map((entry) => open.filter(({ row }) => entry.shows(row)).length),
+    entries: grouped ? groupedEntries(matching) : matching.map(itemEntry),
+  };
+}
 
 /**
  * The Work tab. A phone has no left side, so the web's left-side choices sit above the list: the
@@ -83,6 +158,7 @@ export function WorkScreen({ sidebar = false }: { readonly sidebar?: boolean }) 
   const contentTopInset = useContentTopInset();
   const selectDetail = useSelectWorkspaceDetail();
   const [scope, setScope] = useWorkScope();
+  const [grouped, setGrouped] = useWorkGrouped();
   const [section, setSection] = useWorkSection();
   const keepsSkills = useSkillsHome().environmentId !== null;
   const { pendingProposals } = useSkillsList();
@@ -90,12 +166,10 @@ export function WorkScreen({ sidebar = false }: { readonly sidebar?: boolean }) 
   const openItem = useNavigationState(openItemKey);
   const [state, setState] = useState<(typeof STATES)[number]["key"]>("all");
   const { products, loading } = useProducts();
-  const work = workInScope(products, scope.slug);
   const showProject = findWorkScope(products, scope.slug)?.project == null;
-  const open = work.rows.filter((entry) => isListed(entry.row));
-  const shows = STATES.find((entry) => entry.key === state)!.shows;
   const searching = tab.searchMode !== "resting";
   const query = searching ? tab.query.trim().toLowerCase() : "";
+  const { entries, counts } = listWork(products, scope.slug, scope.view, state, query, grouped);
   const closeSearch = () => {
     Keyboard.dismiss();
     workspace.dispatch({ type: "cancel", tab: "work" });
@@ -104,19 +178,6 @@ export function WorkScreen({ sidebar = false }: { readonly sidebar?: boolean }) 
     closeSearch();
     return true;
   });
-
-  const entries: ReadonlyArray<Entry> =
-    scope.view === "milestones"
-      ? work.milestones
-          .filter((entry) => entry.milestone.title.toLowerCase().includes(query))
-          .map((entry) => ({ key: `${entry.project.slug}:${entry.milestone.key}`, ...entry }))
-      : open
-          .filter(
-            ({ row }) =>
-              shows(row) &&
-              (String(row.number).startsWith(query) || row.title.toLowerCase().includes(query)),
-          )
-          .map((entry) => ({ key: `${entry.project.slug}:${entry.row.number}`, ...entry }));
 
   const sectionSwitcher = keepsSkills ? (
     <View style={{ paddingHorizontal: sidebar ? 20 : 12, paddingTop: 12, paddingBottom: 4 }}>
@@ -147,6 +208,7 @@ export function WorkScreen({ sidebar = false }: { readonly sidebar?: boolean }) 
       data={entries}
       extraData={openItem}
       keyExtractor={(entry) => entry.key}
+      getItemType={(entry) => entry.kind}
       estimatedItemSize={84}
       recycleItems
       keyboardShouldPersistTaps="handled"
@@ -181,10 +243,17 @@ export function WorkScreen({ sidebar = false }: { readonly sidebar?: boolean }) 
             {scope.view === "items" ? (
               <>
                 <View className="mx-1 h-5 w-px bg-border" />
-                {STATES.map((entry) => (
+                <Chip
+                  label="By Feature"
+                  accessibilityLabel="Group by Feature"
+                  selected={grouped}
+                  onPress={() => setGrouped(!grouped)}
+                />
+                <View className="mx-1 h-5 w-px bg-border" />
+                {STATES.map((entry, index) => (
                   <Chip
                     key={entry.key}
-                    label={`${entry.label} ${open.filter(({ row }) => entry.shows(row)).length}`}
+                    label={`${entry.label} ${counts[index]}`}
                     selected={state === entry.key}
                     onPress={() => setState(entry.key)}
                   />
@@ -206,35 +275,51 @@ export function WorkScreen({ sidebar = false }: { readonly sidebar?: boolean }) 
           </View>
         )
       }
-      renderItem={({ item }) =>
-        "row" in item ? (
+      renderItem={({ item }) => {
+        if (item.kind === "milestone")
+          return (
+            <MilestoneRowView
+              milestone={item.milestone}
+              projectName={showProject ? item.project.name : undefined}
+              members={item.members}
+              onPress={() =>
+                selectDetail({
+                  name: "Milestone",
+                  params: { slug: item.project.slug, milestone: item.milestone.key },
+                })
+              }
+            />
+          );
+        const openWorkItem = (slug: string, number: number) => {
+          Keyboard.dismiss();
+          selectDetail({ name: "WorkItem", params: { slug, number } });
+        };
+        const selected = sidebar && openItem === item.key;
+        if (item.kind === "heading") {
+          const { head } = item;
+          return (
+            <FeatureHeadingView
+              head={head}
+              count={item.count}
+              projectName={showProject ? head?.project.name : undefined}
+              sidebar={sidebar}
+              selected={selected}
+              onPress={() => head && openWorkItem(head.project.slug, head.number)}
+            />
+          );
+        }
+        const { project, row } = item;
+        return (
           <WorkRowView
-            row={item.row}
-            projectName={showProject ? item.project.name : undefined}
+            row={row}
+            projectName={showProject ? project.name : undefined}
+            featureTitle={grouped ? undefined : featureOf({ ...row, project })?.title}
             sidebar={sidebar}
-            selected={sidebar && openItem === item.key}
-            onPress={() => {
-              Keyboard.dismiss();
-              selectDetail({
-                name: "WorkItem",
-                params: { slug: item.project.slug, number: item.row.number },
-              });
-            }}
+            selected={selected}
+            onPress={() => openWorkItem(project.slug, row.number)}
           />
-        ) : (
-          <MilestoneRowView
-            milestone={item.milestone}
-            projectName={showProject ? item.project.name : undefined}
-            members={item.members}
-            onPress={() =>
-              selectDetail({
-                name: "Milestone",
-                params: { slug: item.project.slug, milestone: item.milestone.key },
-              })
-            }
-          />
-        )
-      }
+        );
+      }}
     />
   );
 
