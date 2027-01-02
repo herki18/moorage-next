@@ -35,7 +35,7 @@ import { useCutTooltip } from "../sidebar/cutTooltip";
 import { AddProjectDialog } from "./AddProjectDialog";
 import { ALL_SCOPE, productScope } from "./data";
 import type { ProductEntry, ProjectEntry, WorkScope } from "./data";
-import { suggestionHash, useWaitingOwners } from "./instructions";
+import { suggestionPlace, useWaitingInstructions } from "./instructions";
 import { useCheckouts } from "./scope";
 import { useProducts } from "./store";
 import { useWrongBranchHint, WrongBranchMark } from "../threadFolders/WrongBranch";
@@ -289,21 +289,17 @@ function SettingsItem({
 /** What agents suggested for instructions, whichever Product it is for, while something waits. */
 function SuggestionsItem() {
   const navigate = useNavigate();
-  const owners = useWaitingOwners();
+  const owners = useWaitingInstructions();
   const [first] = owners;
   if (first === undefined) return null;
   const count = owners.reduce((sum, owner) => sum + owner.count, 0);
-  const [suggestion] = first.suggestions;
   // Those for several are all marked in the list of Products.
-  const target =
+  const place =
     owners.length === 1
-      ? {
-          search: first.search,
-          hash: suggestion === undefined ? "" : suggestionHash(suggestion.id),
-        }
-      : { search: {} };
+      ? suggestionPlace(first, first.suggestions[0]?.id)
+      : ({ to: "/settings/products", search: {} } as const);
   return (
-    <MenuItem onClick={() => void navigate({ to: "/settings/products", ...target })}>
+    <MenuItem onClick={() => void navigate(place)}>
       <ScrollTextIcon />
       <MenuItemLabel>Suggested instructions</MenuItemLabel>
       <span className="ms-auto">

@@ -1,4 +1,8 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import {
+  instructionsSuggestedIn,
+  type WaitingInstructions,
+} from "@t3tools/client-runtime/moorage-products";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { Link } from "@tanstack/react-router";
 import * as Atom from "effect/reactivity/Atom";
@@ -8,7 +12,7 @@ import { ScrollTextIcon } from "lucide-react";
 import { ComposerBanner } from "~/components/chat/ComposerBanner";
 import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
 import { Button } from "~/components/ui/button";
-import { suggestionHash, useWaitingOwners, type WaitingOwner } from "./instructions";
+import { suggestionPlace, useWaitingInstructions } from "./instructions";
 
 /** It also stays while an agent waits for an answer, which may be about the suggestion. */
 export const INSTRUCTIONS_SUGGESTIONS_BANNER_ID = "instructions-suggestions";
@@ -22,33 +26,27 @@ export function useInstructionsSuggestionBanner(
   threadId: ThreadId | null,
 ): ComposerBannerStackItem | null {
   const gt = useGT();
-  const owners = useWaitingOwners();
+  const owners = useWaitingInstructions();
   const closed = useAtomValue(closedNoticesAtom);
   const setClosed = useAtomSet(closedNoticesAtom);
 
-  const waiting = owners.flatMap((owner) =>
-    owner.suggestions
-      .filter(
-        ({ thread }) =>
-          thread !== undefined &&
-          thread.environmentId === environmentId &&
-          thread.threadId === threadId,
-      )
-      .map(({ id }) => ({ id, owner })),
-  );
+  const waiting =
+    environmentId === null || threadId === null
+      ? []
+      : instructionsSuggestedIn(owners, { environmentId, threadId });
   const [first] = waiting;
   if (first === undefined || waiting.every(({ id }) => closed.has(id))) return null;
 
   const count = waiting.length;
   // A Product and its Project often have the same name.
-  const which = ({ kind, name }: WaitingOwner) =>
+  const which = ({ kind, name }: WaitingInstructions) =>
     `${name} · ${kind === "product" ? gt`Product instructions` : gt`Project instructions`}`;
   const look = ({ id, owner }: typeof first) => (
     <Button
       size="xs"
       variant="outline"
       aria-label={gt`Look at it: ${{ name: which(owner) }}`}
-      render={<Link to="/settings/products" search={owner.search} hash={suggestionHash(id)} />}
+      render={<Link {...suggestionPlace(owner, id)} />}
     >
       <T>Look at it</T>
     </Button>
