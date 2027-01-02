@@ -131,6 +131,7 @@ export const makeArtifactRpcHandlers = Effect.gen(function* () {
       text,
       spot,
       spotWidth,
+      quote,
     }: MoorageArtifactAddCommentInput) =>
       withComments((service) =>
         service.add({
@@ -138,6 +139,7 @@ export const makeArtifactRpcHandlers = Effect.gen(function* () {
           text,
           spot: spot ?? null,
           spotWidth: spotWidth ?? null,
+          quote: quote ?? null,
           madeBy: { type: "person" },
           threadId: null,
         }),

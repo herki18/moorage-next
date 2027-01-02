@@ -9,6 +9,8 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT,
   HTML_RENDER_NATIVE_SELECTION_SCRIPT,
+  htmlRenderAnswersReply,
+  readHtmlRenderAnswers,
   readHtmlRenderSelection,
   htmlRenderFileName,
   htmlRenderFrameHeight,
@@ -64,10 +66,12 @@ export function useHtmlRenderTheme() {
   });
 }
 
+function postToPage(view: WebView<object> | null, message: object) {
+  view?.injectJavaScript(`window.postMessage(${JSON.stringify(message)}, "*"); true;`);
+}
+
 function postTheme(view: WebView<object> | null, theme: HtmlRenderTheme) {
-  view?.injectJavaScript(
-    `window.postMessage(${JSON.stringify(htmlRenderThemeMessage(theme))}, "*"); true;`,
-  );
+  postToPage(view, htmlRenderThemeMessage(theme));
 }
 
 const OVERFLOW_MESSAGE_TYPE = "t3-html-render-overflow";
@@ -117,6 +121,8 @@ export function HtmlRenderWebView(props: {
   readonly uri: string;
   readonly title: string;
   readonly onCite?: ((text: string) => boolean) | undefined;
+  /** Takes what the reader answered in the page; false where it has no draft to go to. */
+  readonly onAnswers?: ((text: string) => boolean) | undefined;
   readonly nested: boolean;
   readonly onLoad?: () => void;
   readonly onLoadError?: () => void;
@@ -226,6 +232,12 @@ export function HtmlRenderWebView(props: {
             setPreview(image);
             return;
           }
+          const answers = readHtmlRenderAnswers(message);
+          if (answers !== undefined) {
+            const taken = answers.text !== "" && props.onAnswers?.(answers.text) === true;
+            postToPage(webView.current, htmlRenderAnswersReply(answers.id, taken));
+            return;
+          }
           const selection = readHtmlRenderSelection(message);
           if (selection !== undefined) setSelected(selection?.text ?? "");
           if (selection && props.nested) {
@@ -288,6 +300,8 @@ function NewSessionListener(props: {
 
 export function ThreadHtmlRender(props: {
   readonly onCite?: ((text: string) => boolean) | undefined;
+  /** Takes what the reader answered in the page; false where it has no draft to go to. */
+  readonly onAnswers?: ((text: string) => boolean) | undefined;
   readonly citeItemId: string | undefined;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -372,6 +386,7 @@ export function ThreadHtmlRender(props: {
             uri={uri}
             title={title}
             onCite={props.onCite}
+            onAnswers={props.onAnswers}
             nested
             onLoadError={handleLoadError}
           />
