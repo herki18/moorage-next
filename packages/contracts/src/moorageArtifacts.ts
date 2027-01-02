@@ -1,4 +1,6 @@
 import * as Schema from "effect/Schema";
+
+import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "./assistantCitations.ts";
 import * as Rpc from "effect/rpc/Rpc";
 
 import { EnvironmentAuthorizationError } from "./auth.ts";
@@ -39,6 +41,8 @@ export const MOORAGE_ARTIFACTS_WS_METHODS = {
 } as const;
 
 export const MOORAGE_ARTIFACT_COMMENT_MAX_LENGTH = 4_000;
+/** The longest selection the app lets anyone cite. */
+const MOORAGE_ARTIFACT_QUOTE_MAX_LENGTH = ASSISTANT_CITATION_MAX_TEXT_LENGTH;
 /**
  * Opens one shared artifact without signing in: `<route>/<token>`. The token names a share and
  * carries its signature, so nothing that can open it is stored.
@@ -196,6 +200,8 @@ export const MoorageArtifactComment = Schema.Struct({
   spot: Schema.NullOr(MoorageArtifactSpot),
   /** How wide a page was, in CSS pixels, when the spot was placed: it reflows at another width. */
   spotWidth: Schema.optionalKey(PositiveInt),
+  /** The words of the artifact it is about. */
+  quote: Schema.optionalKey(Schema.String),
   madeBy: MoorageArtifactMaker,
   madeAt: IsoDateTime,
   resolvedAt: Schema.NullOr(IsoDateTime),
@@ -346,11 +352,17 @@ export type MoorageArtifactBringBackInput = typeof MoorageArtifactBringBackInput
 
 export const MoorageArtifactsEmptyBinInput = Schema.Struct({});
 
+/** Words chosen in an artifact. */
+export const MoorageArtifactQuote = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(MOORAGE_ARTIFACT_QUOTE_MAX_LENGTH),
+);
+
 export const MoorageArtifactAddCommentInput = Schema.Struct({
   number: MoorageArtifactNumber,
   text: TrimmedNonEmptyString.check(Schema.isMaxLength(MOORAGE_ARTIFACT_COMMENT_MAX_LENGTH)),
   spot: Schema.optionalKey(MoorageArtifactSpot),
   spotWidth: Schema.optionalKey(PositiveInt),
+  quote: Schema.optionalKey(MoorageArtifactQuote),
 });
 export type MoorageArtifactAddCommentInput = typeof MoorageArtifactAddCommentInput.Type;
 

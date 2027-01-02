@@ -6,7 +6,7 @@ import {
   artifactCommentsMessage,
 } from "@t3tools/client-runtime/moorage-artifact-message";
 import { repositoryKey } from "@t3tools/client-runtime/moorage-repositories";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { MoorageArtifact } from "@t3tools/contracts/moorageArtifacts";
 import { useNavigate } from "@tanstack/react-router";
@@ -56,8 +56,8 @@ import {
 } from "./kinds";
 import { useNoteDraft } from "./noteDraft";
 import { SnapFixedButton, SnapState } from "./SnapState";
-import { CiteInThreadContext } from "./thread/citeContext";
 import { sendArtifact } from "./thread/pendingArtifacts";
+import { ThreadSelectionContext } from "./thread/selectionContext";
 import { useMakerName } from "./useMakerName";
 
 // T3 Code's viewers, its drawing tools and its editor load only when something is opened.
@@ -152,6 +152,11 @@ function useProjectName({ repositoryKey: key }: Artifact) {
     : (projects.find((project) => repositoryKey(project.repository) === key)?.name ?? "");
 }
 
+/** Words can be commented on away from any thread too, where nothing cites them. */
+const NO_THREAD = scopeThreadRef(EnvironmentId.make("none"), ThreadId.make("none"));
+
+const part = (value: number) => Math.min(1, Math.max(0, value));
+
 const PLAYED = /^(audio|video)\//;
 
 /** Whether it scrolls by itself, so it takes the height there is. */
@@ -242,7 +247,7 @@ export function ArtifactView({
   const by = useMakerName(environmentId, artifact);
   const mayChange = useMayChangeArtifacts(environmentId);
   const mayShare = useMayShareArtifact(environmentId, artifact);
-  const cite = use(CiteInThreadContext);
+  const beside = use(ThreadSelectionContext);
   // The picture is read when its drawing tools are asked for; the dialog waits for it.
   const [drawing, setDrawing] = useState<Promise<globalThis.File | null> | null>(null);
   const [sending, setSending] = useState<{ readonly words?: string } | null>(null);
@@ -264,6 +269,13 @@ export function ArtifactView({
   const name = `${labelOf(artifact)} ${number}`;
   const writable = kind === "note" && !inBin && mayChange;
   const drawn = isDrawnPage(artifact);
+
+  const citationOf =
+    threadRef && beside
+      ? (text: string) => htmlRenderCitation(threadRef, artifactCitationId(number), text)
+      : undefined;
+  const ask = threadRef && beside?.askInSideChat;
+  const mayComment = artifact.comments !== undefined && mayChange && !inBin;
 
   const sendComments = () => {
     const { thread } = artifact;
@@ -377,7 +389,7 @@ export function ArtifactView({
               </Button>
             </>
           )}
-          {artifact.comments !== undefined && mayChange && !inBin && compared === null ? (
+          {mayComment && compared === null ? (
             <CommentButton artifact={artifact} draft={commentDraft} />
           ) : null}
           <div ref={setBar} className="flex shrink-0 items-center empty:hidden" />
@@ -410,7 +422,7 @@ export function ArtifactView({
         <Waiting environmentId={environmentId} artifact={artifact} mayChange={mayChange} />
         <div
           ref={setScroller}
-          data-assistant-citation-viewport={threadRef && "true"}
+          data-assistant-citation-viewport="true"
           className="scrollbar-gutter-stable flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
         >
           {compared !== null ? (
@@ -424,8 +436,8 @@ export function ArtifactView({
           ) : (
             <section
               aria-label={labelOf(artifact)}
+              data-assistant-citation-source={artifactCitationId(number)}
               {...(threadRef && {
-                "data-assistant-citation-source": artifactCitationId(number),
                 "data-assistant-citation-environment": threadRef.environmentId,
                 "data-assistant-citation-thread": threadRef.threadId,
               })}
@@ -455,12 +467,21 @@ export function ArtifactView({
                     source={source}
                     threadRef={threadRef}
                     onCite={
-                      threadRef && cite
-                        ? (text, anchor) =>
-                            cite(
-                              htmlRenderCitation(threadRef, artifactCitationId(number), text),
-                              anchor,
-                            )
+                      citationOf && ((text, anchor) => beside!.cite(citationOf(text), anchor))
+                    }
+                    onAskInSideChat={
+                      citationOf && ask ? (text) => ask(citationOf(text)) : undefined
+                    }
+                    onComment={
+                      mayComment
+                        ? (quote, { x, y, width }) =>
+                            commentDraft.change({
+                              quote,
+                              spot: { x: part(x), y: part(y) },
+                              spotWidth: width,
+                              placing: false,
+                              unfolded: false,
+                            })
                         : undefined
                     }
                     onEscape={onClose}
@@ -518,15 +539,19 @@ export function ArtifactView({
           />
         ) : null}
       </div>
-      {threadRef && cite ? (
-        // Words in a frame come through the page itself; these are the ones the app draws.
-        <AssistantSelectionToolbar
-          viewport={scroller}
-          isWorking={false}
-          threadRef={threadRef}
-          onCite={cite}
-        />
-      ) : null}
+      {/* Words in a frame come through the page itself; these are the ones the app draws. */}
+      <AssistantSelectionToolbar
+        viewport={scroller}
+        isWorking={false}
+        threadRef={threadRef ?? NO_THREAD}
+        {...(threadRef && beside ? { onCite: beside.cite } : {})}
+        {...(ask ? { onAskInSideChat: ask } : {})}
+        onComment={
+          mayComment
+            ? (quote) => commentDraft.change({ quote, spot: null, placing: false, unfolded: true })
+            : undefined
+        }
+      />
       {sharing && mayShare ? (
         <ArtifactShare
           environmentId={environmentId}

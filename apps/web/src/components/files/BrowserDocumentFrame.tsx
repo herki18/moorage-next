@@ -31,11 +31,13 @@ import {
   htmlRenderThemeFragment,
   htmlRenderThemeMessage,
   htmlRenderHeightFollower,
+  htmlRenderAnswersReply,
   htmlRenderResult,
   readHtmlRenderContentSize,
   readHtmlRenderImageRequest,
   readHtmlRenderSelection,
   readHtmlRenderKeyDown,
+  readHtmlRenderAnswers,
   readHtmlRenderLinkRequest,
 } from "@t3tools/shared/htmlRender";
 import {
@@ -72,6 +74,7 @@ import { useOpenChangeRequestLink } from "~/lib/openPullRequestLink";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { readLocalApi } from "~/localApi";
 import { cn } from "~/lib/utils";
+import { putPageAnswers } from "~/moorage/artifacts/thread/pendingArtifacts";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
 
 /**
@@ -186,6 +189,8 @@ export function BrowserDocumentFrame(props: {
   readonly pdf: boolean;
   readonly isLocalFile?: boolean;
   readonly htmlRender?: boolean;
+  /** The `htmlRender` page itself, wherever it is shown. */
+  readonly pageId?: string | undefined;
   readonly threadRef?: ScopedThreadRef | undefined;
   /** Stable resource identity and revision; defaults to src for callers that reload on URL changes. */
   readonly documentKey?: string | undefined;
@@ -215,6 +220,7 @@ export function BrowserDocumentFrame(props: {
       key={key}
       src={props.src}
       title={props.title}
+      pageId={props.pageId}
       threadRef={props.threadRef}
       className="min-h-0 flex-1"
       {...(props.onComplete ? { onComplete: props.onComplete } : {})}
@@ -375,11 +381,20 @@ function FileDocument(props: {
 export function HtmlRenderDocument(props: {
   readonly onSelectionHandled?: () => void;
   readonly onAskInSideChat?: ((text: string) => boolean) | undefined;
+  /** Writes a comment on the selection; `at` is where it starts, as parts of the page. */
+  readonly onComment?:
+    | ((
+        text: string,
+        at: { readonly x: number; readonly y: number; readonly width: number },
+      ) => void)
+    | undefined;
   readonly onCite?:
     | ((text: string, sourceAnchor?: AssistantCitationSourceAnchor) => boolean)
     | undefined;
   readonly src: string;
   readonly title: string;
+  /** The page itself, wherever it is shown, so new answers replace only its own. */
+  readonly pageId?: string | undefined;
   readonly frameRef?: React.RefObject<HTMLIFrameElement | null>;
   readonly className?: string;
   readonly threadRef?: ScopedThreadRef | undefined;
@@ -423,6 +438,17 @@ export function HtmlRenderDocument(props: {
   };
   const askInSideChat = () => {
     if (selection) handleSelection(props.onAskInSideChat?.(selection.text));
+  };
+  const comment = () => {
+    const frame = frameRef.current;
+    if (!selection || tooLong || !frame) return;
+    const { offsetWidth: width, offsetHeight: height } = frame;
+    props.onComment?.(selection.text, {
+      x: selection.left / width,
+      y: selection.top / height,
+      width,
+    });
+    setSelection(null);
   };
   const internalFrameRef = useRef<HTMLIFrameElement>(null);
   const frameRef = props.frameRef ?? internalFrameRef;
@@ -546,7 +572,7 @@ export function HtmlRenderDocument(props: {
       return;
     }
     const active = frame.ownerDocument.activeElement;
-    if (props.onCite || props.onAskInSideChat) {
+    if (props.onCite || props.onAskInSideChat || props.onComment) {
       const selected = readHtmlRenderSelection(event.data);
       if (selected !== undefined) {
         if (
@@ -568,6 +594,17 @@ export function HtmlRenderDocument(props: {
     }
     const view = frame.ownerDocument.defaultView ?? window;
     if (view.navigator.userActivation?.isActive === false) return;
+    const answers = readHtmlRenderAnswers(event.data);
+    if (answers !== undefined) {
+      const taken =
+        props.threadRef !== undefined &&
+        answers.text !== "" &&
+        putPageAnswers(props.threadRef, props.pageId ?? props.title, props.title, answers.text);
+      frame.contentWindow?.postMessage(htmlRenderAnswersReply(answers.id, taken), "*");
+      // Shown large, the page covers the message box it just filled.
+      if (taken) props.onSelectionHandled?.();
+      return;
+    }
     const linkRequest = readHtmlRenderLinkRequest(event.data);
     if (linkRequest !== undefined) {
       open(linkRequest.url, linkRequest);
@@ -637,7 +674,7 @@ export function HtmlRenderDocument(props: {
         className={cn("border-0 scheme-light", reveal, props.className)}
         style={loaded ? { colorScheme: theme.appearance } : undefined}
       />
-      {(props.onCite || props.onAskInSideChat) && selection ? (
+      {(props.onCite || props.onAskInSideChat || props.onComment) && selection ? (
         <AssistantSelectionMenu
           ref={(menu) => {
             menuRef.current = menu;
@@ -697,6 +734,7 @@ export function HtmlRenderDocument(props: {
           }}
           tooLong={!!tooLong}
           onCite={props.onCite && cite}
+          onComment={props.onComment && comment}
           onAskInSideChat={props.onAskInSideChat && askInSideChat}
           dismiss={() => setSelection(null)}
         />
