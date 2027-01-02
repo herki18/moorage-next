@@ -1165,6 +1165,12 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
       description: "Use `auto` when the bound thread's agent waits in one long turn.",
     }),
   ),
+  useAnotherAccount: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "If the task's account is used up, run on another of the same provider. Needs `bindToCurrentThread=false`.",
+    }),
+  ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
 export type OrchestratorMcpScheduleTaskInput = typeof OrchestratorMcpScheduleTaskInput.Type;
@@ -1194,6 +1200,10 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   nextRunAt: Schema.NullOr(IsoDateTime),
   lastRunStatus: ScheduledTaskRunStatus,
   lastRunQueued: ScheduledTask.fields.lastRunQueued,
+  useAnotherAccount: ScheduledTask.fields.useAnotherAccount,
+  lastRunAccount: ScheduledTask.fields.lastRunAccount.annotate({
+    description: "Set when the last run used another account than the task's.",
+  }),
   webhookUrl: Schema.optional(Schema.String).annotate({
     description:
       "Webhook bearer URL, returned only on task creation to callers allowed to run it. Lists and updates omit it; the user can copy it from Settings. Creation may omit it without T3 Connect remote access or run permission.",
@@ -1236,6 +1246,7 @@ export const OrchestratorMcpUpdateScheduledTaskInput = Schema.Struct({
   bindToCurrentThread: Schema.optional(Schema.Boolean),
   freshSession: Schema.optional(Schema.Boolean),
   sendMode: OrchestratorMcpScheduleTaskInput.fields.sendMode,
+  useAnotherAccount: OrchestratorMcpScheduleTaskInput.fields.useAnotherAccount,
 });
 export type OrchestratorMcpUpdateScheduledTaskInput =
   typeof OrchestratorMcpUpdateScheduledTaskInput.Type;

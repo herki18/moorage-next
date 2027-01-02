@@ -10056,5 +10056,9 @@
       }
     ]
   ],
+  "552db1f570f585a1": "Użyj innego konta, gdy to się wyczerpie",
+  "684669027e583afc": "Wybiera konto tego samego dostawcy, na którym zostało najwięcej.",
+  "4a5e8f63a3d257cb": ["Konto wyczerpane do ", ["time"]],
+  "ae0887e4f7a8ef86": ["Ostatnie uruchomienie użyło konta ", ["account"]],
   "677724edb44b1255": [["path"], ": zmiana lub usunięcie po odczytaniu listy. Odczytaj listę ponownie."]
 }

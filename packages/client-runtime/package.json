@@ -34,6 +34,7 @@
     "./moorage-products": "./src/moorageProducts.ts",
     "./moorage-project-start": "./src/moorageProjectStart.ts",
     "./moorage-main-folder": "./src/moorageMainFolder.ts",
+    "./moorage-task-accounts": "./src/moorageTaskAccounts.ts",
     "./moorage-work": "./src/moorageWork.ts",
     "./moorage-work-mentions": "./src/moorageWorkMentions.ts",
     "./moorage-work-shapes": "./src/moorageWorkShapes.ts",

@@ -15455,6 +15455,10 @@
       }
     ]
   ],
+  "552db1f570f585a1": "Użyj innego konta, gdy to się wyczerpie",
+  "684669027e583afc": "Wybiera konto tego samego dostawcy, na którym zostało najwięcej.",
+  "4a5e8f63a3d257cb": ["Konto wyczerpane do ", ["time"]],
+  "ae0887e4f7a8ef86": ["Ostatnie uruchomienie użyło konta ", ["account"]],
   "f3184f5debb9c363": "Wątki na nich dostają stąd instrukcje, umiejętności i serwery MCP, także gdy ten serwer jest niedostępny. Każdy komputer przechowuje kopię dla wszystkich Twoich produktów.",
   "7a67599d9f7ff7a4": "Serwery MCP produktu",
   "2e45b1f5a42da914": "narzędzia, które agenci dostają w każdym projekcie produktu",

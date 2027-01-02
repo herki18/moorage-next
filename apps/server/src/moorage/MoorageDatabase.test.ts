@@ -53,6 +53,7 @@ it.effect("takes storage left at step 4 on to the newest step", () =>
         yield* sql`DROP TABLE copy_blobs`;
         yield* sql`DROP TABLE copies_sent`;
         yield* sql`DROP TABLE update_drain_hold`;
+        yield* sql`DROP TABLE scheduled_task_accounts`;
         yield* sql`DELETE FROM moorage_migrations WHERE migration_id >= 5`;
       }),
     );
@@ -77,6 +78,7 @@ it.effect("takes storage left at step 4 on to the newest step", () =>
         "10_PlacedMcpServers",
         "11_MainServer",
         "12_CommentQuote",
+        "13_ScheduledTaskAccounts",
       ],
     );
     yield* opened((sql) => sql`SELECT fixed_at, fixed_what FROM artifacts`);
@@ -90,6 +92,7 @@ it.effect("knows the main server of a computer that had its copies before", () =
         yield* sql`ALTER TABLE artifact_comments DROP COLUMN quote`;
         yield* sql`DROP TABLE main_server`;
         yield* sql`DROP TABLE answered_requests`;
+        yield* sql`DROP TABLE scheduled_task_accounts`;
         yield* sql`DELETE FROM moorage_migrations WHERE migration_id >= 11`;
         for (const kind of ["instructions", "skills"])
           yield* sql`

@@ -12,6 +12,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
 import {
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
@@ -317,6 +318,10 @@ export const ScheduledTask = Schema.Struct({
   /** Shell command run before each scheduled run; the run starts only if it exits 0. */
   gateScript: Schema.optional(TrimmedNonEmptyString),
   webhook: Schema.optional(ScheduledTaskWebhookEndpoint),
+  /** Moorage Next: a run that starts its own thread may use another account when its own is used up. */
+  useAnotherAccount: Schema.optional(Schema.Boolean),
+  /** Moorage Next: the account the last run started on instead of the task's own. */
+  lastRunAccount: Schema.optional(ProviderInstanceId),
   /** Why the task cannot run regardless of `enabled`, such as a managed policy refusing webhooks. */
   blockedByPolicy: Schema.optionalKey(Schema.String),
 });
@@ -369,6 +374,8 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   /** Omitted: keep the stored command, or none for a new task. Null clears it. */
   gateScript: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  /** Moorage Next. Omitted: keep the stored choice, or off for a new task. */
+  useAnotherAccount: Schema.optional(Schema.Boolean),
   createdBy: Schema.optional(OrchestrationV2Actor),
   creationSource: Schema.optional(OrchestrationV2CreationSource),
   /** Kept from the save that creates the task; later saves do not change it. */

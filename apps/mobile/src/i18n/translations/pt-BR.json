@@ -9349,5 +9349,9 @@
   "448e9359e079b341": "Não é texto",
   "bcceb7be28aa33a1": [["count", "plural", { "one": [["count"], " projeto a recebe com a próxima mensagem."], "other": [["count"], " projetos a recebem com a próxima mensagem."] }]],
   "79ebf1afbf7e23d6": [["count", "plural", { "one": [["count"], " projeto a recebe com a próxima mensagem: ", ["names"]], "other": [["count"], " projetos a recebem com a próxima mensagem: ", ["names"]] }]],
+  "552db1f570f585a1": "Usar outra conta quando esta se esgotar",
+  "684669027e583afc": "Escolhe a conta do mesmo provedor com mais uso restante.",
+  "4a5e8f63a3d257cb": ["Conta esgotada até ", ["time"]],
+  "ae0887e4f7a8ef86": ["A última execução usou ", ["account"]],
   "677724edb44b1255": [["path"], " mudou ou não existe mais desde que a lista foi lida. Leia a lista de novo."]
 }
