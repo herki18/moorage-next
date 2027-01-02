@@ -6,6 +6,7 @@ import { modelMentionsFor } from "./moorageModelPaste.ts";
 
 const LAPTOP = EnvironmentId.make("laptop");
 const DESKTOP = EnvironmentId.make("desktop");
+const SERVER = EnvironmentId.make("server");
 
 const account = (id: string, driver: string, model: string, email?: string, name?: string) => ({
   instanceId: ProviderInstanceId.make(id),
@@ -34,6 +35,7 @@ const accounts = new Map([
       account("antigravity_2", "antigravity", "neon", undefined, "someone"),
     ],
   ],
+  [SERVER, [claude("extra", "main@example.com"), claude("work", "other@example.com")]],
 ]);
 
 const paste = (text: string, environmentId: EnvironmentId, copiedFrom?: EnvironmentId) =>
@@ -59,16 +61,25 @@ it("names the same account by the id it has on the other computer", () => {
 it("never lets an id stand for another account, and says which one is missing", () => {
   expect(paste("3 × model:claudeAgent/opus effort:high", DESKTOP, LAPTOP)).toEqual({
     text: "3 × model:any-claudeAgent/opus effort:high",
-    missing: [{ name: "main", replaced: true }],
+    missing: [{ name: "main", id: "claudeAgent", replaced: true }],
   });
   expect(paste("model:codex/luna", DESKTOP, LAPTOP)).toEqual({
     text: "model:codex/luna",
-    missing: [{ name: "codex", replaced: false }],
+    missing: [{ name: "codex", id: "codex", replaced: false }],
+  });
+  // "work" is one account on the laptop and another on the server; only the first is on the desktop.
+  expect(paste("model:work/opus", DESKTOP)).toEqual({
+    text: "model:any-claudeAgent/opus",
+    missing: [{ name: null, id: "work", replaced: true }],
   });
 });
 
 it("leaves alone what it can't judge", () => {
-  for (const text of ["model:nobody/opus", "2 × model:any-claudeAgent/opus", "no model here"]) {
+  for (const text of [
+    "model:nobody/opus",
+    "2 × model:any-claudeAgent/opus",
+    "An example:\n```\n2 × model:work/opus effort:high\n```\n",
+  ]) {
     expect(paste(text, DESKTOP, LAPTOP)).toEqual({ text, missing: [] });
   }
   expect(paste("model:claudeAgent/opus", LAPTOP, LAPTOP).text).toBe("model:claudeAgent/opus");

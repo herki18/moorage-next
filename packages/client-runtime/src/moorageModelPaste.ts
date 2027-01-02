@@ -2,7 +2,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { anyAccountId } from "@t3tools/shared/moorageAnyAccount";
 
-import { collectComposerModelMentions } from "./composerModelMentions.ts";
+import { collectModelMentionsOutsideCodeBlocks } from "./composerModelMentions.ts";
 import { resolveProviderInstanceDisplayName } from "./state/providerInstanceDisplay.ts";
 
 type Account = Pick<
@@ -10,9 +10,11 @@ type Account = Pick<
   "instanceId" | "driver" | "displayName" | "enabled" | "auth" | "models"
 >;
 
-/** An account a pasted text named that its new computer doesn't have. */
+/** An account a pasted text named that could not be found on its new computer. */
 interface MissingAccount {
-  readonly name: string;
+  /** Null when the id stands for several accounts, and nothing tells which one was meant. */
+  readonly name: string | null;
+  readonly id: string;
   /** Whether the text now names any account of the same provider, or stayed as it was. */
   readonly replaced: boolean;
 }
@@ -47,7 +49,7 @@ export function modelMentionsFor(input: {
   if (here === undefined || copiedFrom === environmentId) return { text, missing };
   let result = "";
   let cursor = 0;
-  for (const { instanceId, model, start } of collectComposerModelMentions(text)) {
+  for (const { instanceId, model, start } of collectModelMentionsOutsideCodeBlocks(text)) {
     const named = (list: ReadonlyArray<Account>) =>
       list.filter((account) => account.instanceId === instanceId && offers(account, model));
     const origins =
@@ -60,15 +62,15 @@ export function modelMentionsFor(input: {
     const [first] = theirs;
     if (first === undefined) continue;
     const able = here.filter((account) => account.enabled && offers(account, model));
-    const same = able.filter((account) => theirs.some((their) => isSameAccount(their, account)));
-    // Two computers can use the unknown id for two accounts; then none of them is the one meant.
-    const [match] = new Set(same.map((account) => account.instanceId)).size === 1 ? same : [];
+    // Two computers can use one id for two accounts. That only one of them is here proves nothing.
+    const isClear = theirs.every((their) => isSameAccount(first, their));
+    const match = isClear ? able.find((account) => isSameAccount(first, account)) : undefined;
     const instead =
       match?.instanceId ??
       (able.some(({ driver }) => driver === first.driver) ? anyAccountId(first.driver) : undefined);
     if (match === undefined) {
-      const name = resolveProviderInstanceDisplayName(first);
-      missing.push({ name, replaced: instead !== undefined });
+      const name = isClear ? resolveProviderInstanceDisplayName(first) : null;
+      missing.push({ name, id: instanceId, replaced: instead !== undefined });
     }
     if (instead === undefined) continue;
     const at = start + "model:".length;

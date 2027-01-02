@@ -35,10 +35,13 @@ export function pastedModels(
     ),
   });
   const computer = presentations.get(environmentId)?.entry.target.label ?? "this computer";
-  for (const { name, replaced } of pasted.missing) {
+  for (const { name, id, replaced } of pasted.missing) {
     toastManager.add({
       type: "warning",
-      title: `${name} is not on ${computer}`,
+      title:
+        name === null
+          ? `“${id}” is another account on each of your computers`
+          : `${name} is not on ${computer}`,
       description: replaced
         ? "The text now names any account of that provider. Click it to choose one."
         : "Choose another account with /delegate.",
