@@ -115,13 +115,13 @@ fn what_python_from_the_store_starts_belongs_to_the_command() {
 fn more_memory_than_asked_for_is_refused_and_named_as_the_reason() {
     let home = Home::new("refused", "{}");
     let take = r#"$x = "a" x (2 << 30); print "got it""#;
-    let output = home.turn(&["x", "--memory", "1", "--", "perl", "-e", take]);
+    let output = home.turn(&["x", "--memory", "1.5", "--", "perl", "-e", take]);
     assert!(
         !output.status.success() && output.stdout.is_empty(),
         "{output:?}"
     );
     let said = text(&output.stderr);
-    assert!(said.contains("It may use 1.0 GB."), "{said}");
+    assert!(said.contains("It may use 1.5 GB."), "{said}");
     let kept = fs::read_to_string(home.0.join("history.jsonl")).unwrap();
     assert!(kept.contains(r#""outOfMemory":true"#) && kept.contains(r#""how":"out-of-memory""#));
 }

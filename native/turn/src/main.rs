@@ -98,9 +98,9 @@ fn main() {
         }
         let memory = match words[1..at] {
             [] => None,
-            ["--memory", gb] => match gb.parse::<u64>() {
-                Ok(gb @ 1..=65536) => Some(gb << 30),
-                _ => fail("--memory takes a whole number of GB"),
+            ["--memory", gb] => match gb.parse::<f64>() {
+                Ok(gb) if (0.1..=65536.0).contains(&gb) => Some((gb * f64::from(1 << 30)) as u64),
+                _ => fail("--memory takes a number of GB, like 2 or 1.5"),
             },
             _ => fail("before the `--` comes a KIND, and maybe --memory GB"),
         };
